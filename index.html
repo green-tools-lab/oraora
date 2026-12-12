@@ -126,6 +126,83 @@
       background: linear-gradient(90deg, #4cc9f0 0%, #52b788 50%, #ff595e 100%);
     }
 
+    body.mode-tp .hud-top {
+      gap: 6px;
+    }
+
+    /* ペーパーモード専用：長さ（60m / 2倍120m）・タイプ（シングル / ダブル）切替UI */
+    .tp-controls {
+      display: none;
+      align-self: center;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: nowrap;
+      gap: 6px;
+      max-width: 100%;
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    body.mode-tp .tp-controls {
+      display: inline-flex;
+    }
+
+    .tp-toggle-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 2px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 2px;
+      box-shadow: 0 3px 10px rgba(43, 45, 66, 0.08);
+    }
+
+    .tp-toggle-btn {
+      border: none;
+      background: transparent;
+      color: rgba(43, 45, 66, 0.72);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1.15;
+      padding: 4px 8.5px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    }
+
+    .tp-toggle-btn:active {
+      transform: scale(0.93);
+    }
+
+    .tp-toggle-btn.active {
+      background: var(--ink);
+      color: #ffffff;
+      box-shadow: 0 2px 5px rgba(43, 45, 66, 0.2);
+    }
+
+    .tp-toggle-btn[data-tp-length="120"].active {
+      background: #0096c7;
+    }
+
+    .tp-toggle-btn[data-tp-ply="double"].active {
+      background: #e05780;
+    }
+
+    @media (min-width: 410px) {
+      .tp-controls {
+        gap: 8px;
+      }
+      .tp-toggle-btn {
+        font-size: 11.5px;
+        padding: 4.5px 10px;
+      }
+    }
+
     body.mode-film .gauge-fill {
       background: linear-gradient(90deg, #00b4d8 0%, #ffb703 55%, #ff2e4c 100%);
     }
@@ -703,6 +780,18 @@
     <div id="sub-hud" class="sub-hud" aria-live="polite">
       <span id="sub-hud-text">🍬 メントス × 0</span>
       <span id="sub-power-tag" class="sub-power-tag">ノーマル</span>
+    </div>
+
+    <!-- ペーパーモード専用：長さ・タイプ切替コントロール -->
+    <div id="tp-controls" class="tp-controls" aria-label="トイレットペーパー設定">
+      <div class="tp-toggle-group" role="group" aria-label="ロールの長さ">
+        <button type="button" class="tp-toggle-btn active" data-tp-length="60" aria-pressed="true">60m</button>
+        <button type="button" class="tp-toggle-btn" data-tp-length="120" aria-pressed="false">2倍 120m</button>
+      </div>
+      <div class="tp-toggle-group" role="group" aria-label="紙のタイプ">
+        <button type="button" class="tp-toggle-btn active" data-tp-ply="single" aria-pressed="true">シングル</button>
+        <button type="button" class="tp-toggle-btn" data-tp-ply="double" aria-pressed="false">ダブル</button>
+      </div>
     </div>
   </header>
 
@@ -1766,63 +1855,87 @@
           unroll.stop(now + 0.75);
         },
 
-        // 【トイレットペーパー】カラカラッ！回転ラトル＋紙のシュルシュル音
-        playTpRattle(speedRatio, remainRatio) {
+        // 【トイレットペーパー】カラカラッ！回転ラトル＋紙のシュルシュル音（シングル／ダブル対応）
+        playTpRattle(speedRatio, remainRatio, ply = "single") {
           if (!this.enabled) return;
           const ctx = this.ensureContext();
           if (!ctx) return;
           const now = ctx.currentTime;
+          const isDouble = ply === "double";
           // 残量が減るほど軽くて少し高い「カラカラ」音になる
           const lightness = 1 + (1 - clamp(remainRatio, 0, 1)) * 0.42;
           const jitter = 0.92 + Math.random() * 0.18;
 
-          // 1. 芯とホルダーが当たる軽快な「カラッ！」木琴・プラ芯サウンド
+          // 1. 芯とホルダーが当たる回転音（シングルは高めで軽快、ダブルは柔らかく厚みのある音）
           const clack = ctx.createOscillator();
           const cGain = ctx.createGain();
-          clack.type = "triangle";
-          const baseF = (310 + clamp(speedRatio, 0, 1.5) * 140) * lightness * jitter;
+          clack.type = isDouble ? "sine" : "triangle";
+          const pitchMul = isDouble ? 0.78 : 1.22;
+          const baseF = (310 + clamp(speedRatio, 0, 1.5) * 140) * lightness * jitter * pitchMul;
+          const decay = isDouble ? 0.056 : 0.034;
           clack.frequency.setValueAtTime(baseF, now);
-          clack.frequency.exponentialRampToValueAtTime(baseF * 0.46, now + 0.036);
+          clack.frequency.exponentialRampToValueAtTime(baseF * (isDouble ? 0.56 : 0.44), now + decay * 0.88);
 
-          const vol = clamp(0.14 + speedRatio * 0.14, 0.12, 0.3);
+          const vol = clamp((isDouble ? 0.16 : 0.13) + speedRatio * 0.13, 0.11, 0.31);
           cGain.gain.setValueAtTime(0.001, now);
-          cGain.gain.linearRampToValueAtTime(vol, now + 0.004);
-          cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+          cGain.gain.linearRampToValueAtTime(vol, now + (isDouble ? 0.007 : 0.003));
+          cGain.gain.exponentialRampToValueAtTime(0.001, now + decay);
 
           clack.connect(cGain);
           cGain.connect(ctx.destination);
           clack.start(now);
-          clack.stop(now + 0.048);
+          clack.stop(now + decay + 0.008);
 
-          // 2. 紙がすべり落ちる「シュルッ・サラッ」ノイズ
+          // ダブル時：ふっくらした低めの胴鳴り倍音を追加
+          if (isDouble) {
+            const bodyOsc = ctx.createOscillator();
+            const bGain = ctx.createGain();
+            bodyOsc.type = "triangle";
+            bodyOsc.frequency.setValueAtTime(baseF * 0.52, now);
+            bodyOsc.frequency.exponentialRampToValueAtTime(baseF * 0.34, now + 0.062);
+            bGain.gain.setValueAtTime(0.001, now);
+            bGain.gain.linearRampToValueAtTime(vol * 0.42, now + 0.009);
+            bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
+            bodyOsc.connect(bGain);
+            bGain.connect(ctx.destination);
+            bodyOsc.start(now);
+            bodyOsc.stop(now + 0.075);
+          }
+
+          // 2. 紙がすべり落ちる「シュルッ・サラッ／ファサッ」ノイズ
           if (this.noiseBuffer) {
             const noise = ctx.createBufferSource();
             noise.buffer = this.noiseBuffer;
             const filter = ctx.createBiquadFilter();
             filter.type = "bandpass";
-            filter.frequency.setValueAtTime(2100 + clamp(speedRatio, 0, 1.5) * 1600, now);
-            filter.Q.value = 1.5;
+            const filterFreq = isDouble
+              ? 1220 + clamp(speedRatio, 0, 1.5) * 920
+              : 2720 + clamp(speedRatio, 0, 1.5) * 1800;
+            filter.frequency.setValueAtTime(filterFreq, now);
+            filter.Q.value = isDouble ? 0.92 : 1.85;
 
             const nGain = ctx.createGain();
-            const nVol = clamp(0.05 + speedRatio * 0.09, 0.05, 0.18);
+            const nVol = clamp((isDouble ? 0.065 : 0.045) + speedRatio * (isDouble ? 0.095 : 0.085), 0.045, 0.19);
+            const nDur = isDouble ? 0.092 : 0.064;
             nGain.gain.setValueAtTime(0.001, now);
-            nGain.gain.linearRampToValueAtTime(nVol, now + 0.01);
-            nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+            nGain.gain.linearRampToValueAtTime(nVol, now + (isDouble ? 0.014 : 0.008));
+            nGain.gain.exponentialRampToValueAtTime(0.001, now + nDur);
 
             noise.connect(filter);
             filter.connect(nGain);
             nGain.connect(ctx.destination);
             noise.start(now);
-            noise.stop(now + 0.085);
+            noise.stop(now + nDur + 0.01);
           }
         },
 
         // 【トイレットペーパー】最後の1枚が外れる「ビリッ!! カランコロン…」
-        playTpEmpty() {
+        playTpEmpty(ply = "single") {
           if (!this.enabled) return;
           const ctx = this.ensureContext();
           if (!ctx) return;
           const now = ctx.currentTime;
+          const isDouble = ply === "double";
 
           // 1. 紙が芯から剥がれる「ビリッ！ペラッ！」
           if (this.noiseBuffer) {
@@ -1830,20 +1943,20 @@
             tear.buffer = this.noiseBuffer;
             const filter = ctx.createBiquadFilter();
             filter.type = "bandpass";
-            filter.frequency.setValueAtTime(2900, now);
-            filter.frequency.exponentialRampToValueAtTime(1100, now + 0.16);
-            filter.Q.value = 1.8;
+            filter.frequency.setValueAtTime(isDouble ? 2100 : 3200, now);
+            filter.frequency.exponentialRampToValueAtTime(isDouble ? 820 : 1350, now + 0.17);
+            filter.Q.value = isDouble ? 1.25 : 2.0;
 
             const tGain = ctx.createGain();
             tGain.gain.setValueAtTime(0.001, now);
-            tGain.gain.linearRampToValueAtTime(0.55, now + 0.012);
-            tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            tGain.gain.linearRampToValueAtTime(isDouble ? 0.6 : 0.5, now + 0.012);
+            tGain.gain.exponentialRampToValueAtTime(0.001, now + (isDouble ? 0.21 : 0.16));
 
             tear.connect(filter);
             filter.connect(tGain);
             tGain.connect(ctx.destination);
             tear.start(now);
-            tear.stop(now + 0.2);
+            tear.stop(now + 0.23);
           }
 
           // 2. 空っぽの茶色い芯が虚しく回る「カラン・コロン・カラ…」
@@ -1853,7 +1966,8 @@
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
             osc.type = "sine";
-            const f = (480 - idx * 35) + (idx % 2 === 0 ? 40 : -20);
+            const pitch = isDouble ? 0.88 : 1.08;
+            const f = ((480 - idx * 35) + (idx % 2 === 0 ? 40 : -20)) * pitch;
             osc.frequency.setValueAtTime(f, t);
             osc.frequency.exponentialRampToValueAtTime(f * 0.62, t + 0.07);
 
@@ -7120,7 +7234,7 @@
         },
 
         /* -------------------------------------------------------
-         * キャラ7：ロング巻きトイレットペーパー（100m）！
+         * キャラ7：トイレットペーパー（60m / 2倍巻き120m × シングル / ダブル）！
          *          連打でグイグイ引く（下にスワイプ・長押しでも爆速カラカラ！）
          * ------------------------------------------------------- */
         tp: {
@@ -7136,18 +7250,18 @@
             actionLabel: "出したm",
             burstIcon: "🤎",
             burstLabel: "空芯",
-            gaugeIdle: "🧻 1ロール消費ゲージ（100m）",
-            gaugeBurst: "🎉 100m完全制覇!!",
+            gaugeIdle: "🧻 1ロール消費ゲージ（60m）",
+            gaugeBurst: "🎉 60m完全制覇!!",
             hintAlive: "連打でグイグイ引く ／ 下にスワイプ・長押しでも爆速カラカラ！",
-            hintDead: "画面をタップで新品100mロールを補充"
+            hintDead: "画面をタップで新品60mロールを補充"
           },
-          // 100m完走ごとに変わるロングロールのバリエーション
+          // 完走ごとに変わるロールのカラー＆エンボスバリエーション
           colors: [
-            { name: "超ロング白100m",   paper: "#ffffff", shade: "#e6edf3", emboss: "#cbd5e1", pattern: "dot",    flap: "#f8fafc", accent: "#4cc9f0" },
-            { name: "ピンク花柄100m",   paper: "#fff2f7", shade: "#ffd6e6", emboss: "#ff8fb8", pattern: "flower", flap: "#fff8fb", accent: "#ff6b9d" },
-            { name: "ミント香り100m",   paper: "#eefcf6", shade: "#ccf3e2", emboss: "#74c69d", pattern: "leaf",   flap: "#f4fff9", accent: "#2ec4b6" },
-            { name: "ラベンダー100m",   paper: "#f5f0ff", shade: "#e2d4ff", emboss: "#b197fc", pattern: "flower", flap: "#faf7ff", accent: "#9b5de5" },
-            { name: "セレブ金箔100m",   paper: "#fffbe8", shade: "#ffe799", emboss: "#f59f00", pattern: "star",   flap: "#fffdf0", accent: "#f77f00" }
+            { name: "ピュア白",     paper: "#ffffff", shade: "#e6edf3", emboss: "#cbd5e1", pattern: "dot",    flap: "#f8fafc", accent: "#4cc9f0" },
+            { name: "ピンク花柄",   paper: "#fff2f7", shade: "#ffd6e6", emboss: "#ff8fb8", pattern: "flower", flap: "#fff8fb", accent: "#ff6b9d" },
+            { name: "ミント香り",   paper: "#eefcf6", shade: "#ccf3e2", emboss: "#74c69d", pattern: "leaf",   flap: "#f4fff9", accent: "#2ec4b6" },
+            { name: "ラベンダー",   paper: "#f5f0ff", shade: "#e2d4ff", emboss: "#b197fc", pattern: "flower", flap: "#faf7ff", accent: "#9b5de5" },
+            { name: "セレブ金箔",   paper: "#fffbe8", shade: "#ffe799", emboss: "#f59f00", pattern: "star",   flap: "#fffdf0", accent: "#f77f00" }
           ],
           physics: {
             springK: 220,
@@ -7156,39 +7270,84 @@
             coolDownRate: 0 // 出したペーパーは戻らない！
           },
           texts: {
-            pullWordsLow:  ["カラカラ♪", "シュルッ！", "なが〜い♪", "グイッ！", "気持ちええ〜♪"],
-            pullWordsMid:  ["カラカラカラッ!!", "止まらん!!", "どんどん出る！", "紙の川や〜！", "イタズラ最高!!"],
-            pullWordsHigh: ["爆速カラカラ!!", "床見えへん!!", "紙の海や〜!!", "もうすぐ芯や!!", "100mいけー!!"],
-            holdCry:       ["🧻 カラカラ…", "🧻 止まらへん!!", "⛰️ ペーパーの山!!", "🤎 もう芯が見える!!"],
-            emptyOno: "100m完全制覇!!",
-            emptyMessages: [
-              "「うそやん！100mぜんぶ出し切ったん！？神業やわ!!」",
-              "「100mの紙の山完成や!! もうトイレが雪山になってもーたわ!!」",
-              "「ちょ、100m使い切るとか次の人どないすんねん!!」",
+            pullWordsLow:     ["カラカラ♪", "シュルッ！", "なが〜い♪", "グイッ！", "気持ちええ〜♪"],
+            pullWordsMid:     ["カラカラカラッ!!", "止まらん!!", "どんどん出る！", "紙の川や〜！", "イタズラ最高!!"],
+            pullWordsHigh60:  ["爆速カラカラ!!", "床見えへん!!", "紙の海や〜!!", "もうすぐ芯や!!", "60mいけー!!"],
+            pullWordsHigh120: ["爆速カラカラ!!", "床見えへん!!", "2倍巻き最強!!", "紙の雪山や〜!!", "120mいけー!!"],
+            holdCry:          ["🧻 カラカラ…", "🧻 止まらへん!!", "⛰️ ペーパーの山!!", "🤎 もう芯が見える!!"],
+            emptyMessages60: [
+              "「うそやん！60mぜんぶ出し切ったん！？めっちゃスッキリしたやろ!!」",
+              "「60mの紙の山完成や!! もうトイレが真っ白になってもーたわ!!」",
+              "「ちょ、60m使い切るとか次の人どないすんねん!!」",
               "「猫の気持ちがちょっとわかったわ…カラカラ最高やんか♪」",
               "「これおかんに見つかったら絶対しばかれるやつやん!!」",
-              "「見事な100m完走!! めっちゃスッキリしたやろ〜♪」"
+              "「見事な60m完走!! 次は2倍巻き120mにも挑戦してみる〜？」"
             ],
-            respawnLabel: "タップで新品100mロールを補充"
+            emptyMessages120: [
+              "「うそやん！2倍巻き120mぜんぶ出し切ったん！？あんた神業やわ!!」",
+              "「120mの紙の山とかもう雪山やん!! トイレのドア開かへんわ!!」",
+              "「長持ちするはずの2倍巻きが一瞬で空芯やて!? どんだけストレス溜まってんねん!!」",
+              "「省スペース2倍巻き120mを丸ごと放出!! 豪快すぎて笑うわ!!」",
+              "「これ普通の2ロール分やで!? 床ぜんぶペーパーで埋まったやんか!!」",
+              "「見事な2倍巻き120m完走!! めっちゃスッキリしたやろ〜♪」"
+            ]
+          },
+
+          getHud(state) {
+            const len = state.tp ? state.tp.totalMeters : tpConfig.length;
+            const ply = state.tp ? state.tp.ply : tpConfig.ply;
+            const plyLabel = ply === "double" ? "ダブル" : "シングル";
+            const isLong = len >= 120;
+            return {
+              ...this.hud,
+              gaugeIdle: isLong
+                ? `🧻 2倍巻き消費ゲージ（${plyLabel} 120m）`
+                : `🧻 1ロール消費ゲージ（${plyLabel} 60m）`,
+              gaugeBurst: isLong ? "🎉 2倍巻き120m完全制覇!!" : "🎉 60m完全制覇!!",
+              hintDead: `画面をタップで新品${isLong ? "2倍120m" : "60m"}ロールを補充`
+            };
+          },
+
+          getRollMetrics(baseR, viewH, cy, isLong, isDouble) {
+            const rollW = clamp(baseR * 1.48, 134, 204);
+            const coreR = clamp(baseR * 0.22, 20, 31);
+            const baseFullR = isLong
+              ? clamp(baseR * 0.77, 67, 100)
+              : clamp(baseR * 0.62, 54, 82);
+            const fullR = baseFullR + (isDouble ? 3.5 : 0);
+            const hudBottom = hudTopEl ? hudTopEl.getBoundingClientRect().bottom : 172;
+            const minRollCy = hudBottom + fullR * 0.98 + 26;
+            const preferredCy = cy - baseR * (isLong ? 0.6 : 0.68);
+            const maxRollCy = viewH * 0.44;
+            const rollCy = Math.max(minRollCy, Math.min(maxRollCy, Math.max(190, preferredCy)));
+            return { rollW, coreR, fullR, rollCy };
           },
 
           initExtra(state) {
-            // 下に積み上がる大きなペーパー山パーツ（100m分の大ボリューム！）
+            const totalMeters = tpConfig.length === 120 ? 120 : 60;
+            const ply = tpConfig.ply === "double" ? "double" : "single";
+            const isLong = totalMeters >= 120;
+            const isDouble = ply === "double";
+
+            // 下に積み上がるペーパー山パーツ（2倍巻き120m・ダブルほど大ボリューム！）
+            const foldCount = isLong ? (isDouble ? 68 : 58) : (isDouble ? 40 : 34);
             const folds = [];
-            for (let i = 0; i < 46; i++) {
-              const t = i / 45;
+            for (let i = 0; i < foldCount; i++) {
+              const t = i / Math.max(1, foldCount - 1);
+              const sizeMul = (isLong ? 1.12 : 0.94) * (isDouble ? 1.15 : 0.92);
               folds.push({
                 threshold: t * 0.95,
-                nx: (Math.random() - 0.5) * (0.48 + t * 1.2),
-                ny: t * 0.88 + Math.random() * 0.14,
-                w: 40 + Math.random() * 48,
-                h: 16 + Math.random() * 18,
+                nx: (Math.random() - 0.5) * (0.48 + t * (isLong ? 1.32 : 1.12)),
+                ny: t * 0.9 + Math.random() * 0.14,
+                w: (38 + Math.random() * 46) * sizeMul,
+                h: (15 + Math.random() * 17) * sizeMul,
                 rot: (Math.random() - 0.5) * 0.95,
                 curl: (Math.random() - 0.5) * 18
               });
             }
             state.tp = {
-              totalMeters: 100,       // たっぷり100mの超ロングロール
+              totalMeters,
+              ply,
               pulledMeters: 0,
               countedWholeMeters: 0,
               spinVel: 0,             // 回転放出速度 (m/s)
@@ -7219,21 +7378,26 @@
           getSubHudInfo(state) {
             if (!state.tp) return null;
             const tp = state.tp;
+            const plyLabel = tp.ply === "double" ? "ダブル" : "シングル";
+            const specLabel = `${plyLabel} ${tp.totalMeters}m`;
             const remain = Math.max(0, tp.totalMeters - tp.pulledMeters);
             if (!state.alive) {
-              return { text: "🤎 100.0m ／ 100m", tag: "完全制覇!!", level: "high" };
+              return { text: `🤎 ${specLabel}・${tp.totalMeters}.0m`, tag: `${tp.totalMeters}m制覇!!`, level: "high" };
             }
             let level = "low";
-            let tag = `残り ${remain.toFixed(1)}m`;
-            if (remain <= 15) { level = "high"; tag = `あと ${remain.toFixed(1)}m!!`; }
+            let tag = `残 ${remain.toFixed(1)}m`;
+            const lowThreshold = tp.totalMeters * 0.18;
+            const midThreshold = tp.totalMeters * 0.55;
+            if (remain <= lowThreshold) { level = "high"; tag = `あと ${remain.toFixed(1)}m!!`; }
             else if (tp.spinVel >= 16) { level = "mid"; tag = "爆速カラカラ!!"; }
-            else if (remain <= 50) { level = "mid"; tag = `残り ${remain.toFixed(1)}m`; }
-            return { text: `🧻 ${tp.pulledMeters.toFixed(1)}m ／ ${tp.totalMeters}m`, tag, level };
+            else if (remain <= midThreshold) { level = "mid"; tag = `残 ${remain.toFixed(1)}m`; }
+            return { text: `🧻 ${specLabel}・${tp.pulledMeters.toFixed(1)}m`, tag, level };
           },
 
           onTap(x, y, state, api) {
             const tp = state.tp;
             if (!tp || !state.alive) return;
+            const isDouble = tp.ply === "double";
 
             const now = performance.now();
             const gapMs = tp.lastTapAt > 0 ? (now - tp.lastTapAt) : 999;
@@ -7246,18 +7410,21 @@
               tp.rapidCombo = 0;
             }
 
-            const pullBurst = 11.5 + Math.min(tp.rapidCombo, 8) * 1.6;
-            tp.spinVel = Math.min(38, tp.spinVel + pullBurst);
+            // シングルは少し軽快に回転、ダブルはしっとり重厚な手応え
+            const speedMul = isDouble ? 0.94 : 1.16;
+            const maxSpin = isDouble ? 36 : 44;
+            const pullBurst = (11.2 + Math.min(tp.rapidCombo, 8) * 1.55) * speedMul;
+            tp.spinVel = Math.min(maxSpin, tp.spinVel + pullBurst);
 
             // 押した瞬間の「グイッ！」という即時引き出し手応え
-            const instantM = Math.min(0.45 + Math.min(tp.rapidCombo, 6) * 0.06, tp.totalMeters - tp.pulledMeters);
+            const instantM = Math.min((0.44 + Math.min(tp.rapidCombo, 6) * 0.06) * (isDouble ? 0.96 : 1.1), tp.totalMeters - tp.pulledMeters);
             tp.pulledMeters += instantM;
             tp.paperScroll += instantM * 210;
-            tp.rollAngle += instantM * 2.8;
-            tp.flapVel += 7.5;
+            tp.rollAngle += instantM * (isDouble ? 2.6 : 3.1);
+            tp.flapVel += isDouble ? 6.6 : 8.6;
             state.tension = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
 
-            state.velY += 68;
+            state.velY += isDouble ? 62 : 74;
             state.velScaleX += 1.0;
             state.velScaleY -= 0.8;
 
@@ -7271,7 +7438,7 @@
             api.pulseSubHUD();
 
             const remainRatio = clamp(1 - tp.pulledMeters / tp.totalMeters, 0, 1);
-            SoundEngine.playTpRattle(clamp(tp.spinVel / 14, 0.5, 1.5), remainRatio);
+            SoundEngine.playTpRattle(clamp(tp.spinVel / 14, 0.5, 1.5), remainRatio, tp.ply);
 
             // ポップアップ擬音
             if (tp.popupCooldown <= 0) {
@@ -7279,7 +7446,7 @@
               let pool = this.texts.pullWordsLow;
               let col = "#0096c7";
               if (state.tension >= 0.72 || tp.spinVel >= 24) {
-                pool = this.texts.pullWordsHigh;
+                pool = tp.totalMeters >= 120 ? this.texts.pullWordsHigh120 : this.texts.pullWordsHigh60;
                 col = "#ff0054";
               } else if (state.tension >= 0.32 || tp.spinVel >= 14) {
                 pool = this.texts.pullWordsMid;
@@ -7288,13 +7455,13 @@
               api.addPopup(
                 pick(pool),
                 clamp(x + (Math.random() - 0.5) * 34, 82, api.viewW - 82),
-                clamp(y - 24, 140, api.viewH - 165),
+                clamp(y - 24, 180, api.viewH - 165),
                 col,
                 tp.spinVel >= 24 ? 32 : 27
               );
             }
 
-            // 100m使い切り！
+            // 使い切り！
             if (tp.pulledMeters >= tp.totalMeters) {
               api.triggerBurst();
             }
@@ -7309,6 +7476,7 @@
 
           onHoldMove(x, y, state, api) {
             const tp = state.tp;
+            const isDouble = tp.ply === "double";
             const dy = y - tp.lastY;
             const dx = x - tp.lastX;
             tp.lastX = x;
@@ -7318,9 +7486,11 @@
             const pullPx = dy > 0 ? dy : Math.hypot(dx, dy) * 0.25;
             if (pullPx < 1.2) return;
 
-            const boost = Math.min(pullPx * 0.26, 10.5);
-            tp.spinVel = Math.min(38, tp.spinVel + boost);
-            tp.flapVel += Math.min(pullPx * 0.14, 4.5);
+            const speedMul = isDouble ? 0.94 : 1.16;
+            const maxSpin = isDouble ? 36 : 44;
+            const boost = Math.min(pullPx * 0.26 * speedMul, 11.5);
+            tp.spinVel = Math.min(maxSpin, tp.spinVel + boost);
+            tp.flapVel += Math.min(pullPx * (isDouble ? 0.12 : 0.16), 4.8);
 
             if (pullPx > 5 && Math.random() < 0.45) {
               api.addParticle({
@@ -7329,11 +7499,11 @@
                 y: api.centerY - api.baseRadius * 0.05 + Math.random() * 40,
                 vx: (Math.random() - 0.5) * 90,
                 vy: 140 + Math.random() * 160,
-                size: 6 + Math.random() * 6,
+                size: (isDouble ? 7 : 5.5) + Math.random() * 6,
                 rot: Math.random() * Math.PI,
                 vRot: (Math.random() - 0.5) * 14,
                 color: state.palette.paper,
-                gravity: 260,
+                gravity: isDouble ? 290 : 230,
                 maxLife: 0.48
               });
             }
@@ -7341,12 +7511,13 @@
 
           onHoldUpdate(dt, state) {
             const tp = state.tp;
-            // 長押し中もひたすら爆速カラカラ出し続ける！
-            const targetHoldSpeed = 16.5 + state.tension * 6.0;
+            const isDouble = tp.ply === "double";
+            // 長押し中もひたすら爆速カラカラ出し続ける！（シングルは軽快）
+            const targetHoldSpeed = (isDouble ? 15.8 : 18.8) + state.tension * (isDouble ? 5.6 : 6.8);
             if (tp.spinVel < targetHoldSpeed) {
-              tp.spinVel = Math.min(targetHoldSpeed, tp.spinVel + dt * 30);
+              tp.spinVel = Math.min(targetHoldSpeed, tp.spinVel + dt * (isDouble ? 28 : 35));
             }
-            tp.flapVel += 5 * dt * 10;
+            tp.flapVel += (isDouble ? 4.4 : 5.6) * dt * 10;
           },
 
           onHoldEnd() {},
@@ -7361,6 +7532,7 @@
           onPostPhysics(dt, state, api) {
             const tp = state.tp;
             if (!tp) return;
+            const isDouble = tp.ply === "double";
 
             tp.popupCooldown = Math.max(0, tp.popupCooldown - dt);
 
@@ -7374,8 +7546,8 @@
                 const dm = tp.spinVel * dt;
                 tp.pulledMeters = Math.min(tp.totalMeters, tp.pulledMeters + dm);
                 tp.paperScroll += dm * 210;
-                tp.rollAngle += dm * 2.8;
-                tp.wavePhase += dt * (7.5 + tp.spinVel * 0.9);
+                tp.rollAngle += dm * (isDouble ? 2.6 : 3.0);
+                tp.wavePhase += dt * ((isDouble ? 6.4 : 9.2) + tp.spinVel * (isDouble ? 0.78 : 1.08));
                 state.tension = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
 
                 const wholeNow = Math.floor(tp.pulledMeters);
@@ -7391,15 +7563,15 @@
                 if (tp.rattleTimer <= 0) {
                   const remainRatio = clamp(1 - tp.pulledMeters / tp.totalMeters, 0, 1);
                   const spRatio = clamp(tp.spinVel / 14, 0.15, 1.5);
-                  SoundEngine.playTpRattle(spRatio, remainRatio);
-                  tp.rattleTimer = lerp(0.14, 0.045, clamp(tp.spinVel / 24, 0, 1));
-                  tp.flapVel += 2.6 + spRatio * 3.2;
+                  SoundEngine.playTpRattle(spRatio, remainRatio, tp.ply);
+                  tp.rattleTimer = lerp(isDouble ? 0.155 : 0.125, isDouble ? 0.052 : 0.04, clamp(tp.spinVel / 24, 0, 1));
+                  tp.flapVel += (isDouble ? 2.2 : 2.9) + spRatio * (isDouble ? 2.8 : 3.5);
 
                   if (tp.spinVel > 13) {
                     api.addParticle({
                       kind: "spark",
                       x: api.centerX + (Math.random() - 0.5) * api.baseRadius * 1.1,
-                      y: api.centerY - api.baseRadius * 0.55 + (Math.random() - 0.5) * 30,
+                      y: api.centerY - api.baseRadius * 0.4 + (Math.random() - 0.5) * 30,
                       vx: (Math.random() - 0.5) * 140,
                       vy: 90 + Math.random() * 150,
                       size: 5 + Math.random() * 5,
@@ -7413,33 +7585,39 @@
                 }
 
                 if (!state.isHolding) {
-                  tp.spinVel = Math.max(0, tp.spinVel - dt * (9.0 + tp.spinVel * 0.9));
+                  const dragMul = isDouble ? 1.06 : 0.85;
+                  tp.spinVel = Math.max(0, tp.spinVel - dt * (9.0 + tp.spinVel * 0.9) * dragMul);
                 }
 
-                // 100m使い切り！
+                // 使い切り！
                 if (tp.pulledMeters >= tp.totalMeters) {
                   api.triggerBurst();
                 }
+              } else {
+                // 静止時もシングルはわずかにそよ風で揺れる
+                tp.wavePhase += dt * (isDouble ? 1.2 : 2.4);
               }
             } else {
-              // 100m完走：茶色い芯の空回り＆最後の1枚落下
+              // 完走：茶色い芯の空回り＆最後の1枚落下
               tp.emptySpin = Math.max(0, tp.emptySpin - dt * 5.2);
               tp.rollAngle += tp.emptySpin * dt;
-              tp.wavePhase += dt * 4.5;
+              tp.wavePhase += dt * (isDouble ? 3.8 : 5.4);
 
               const pileTopY = api.viewH - 130;
               if (tp.detachedY < pileTopY) {
-                tp.detachedVy = Math.min(260, tp.detachedVy + 340 * dt);
+                tp.detachedVy = Math.min(isDouble ? 280 : 225, tp.detachedVy + (isDouble ? 370 : 285) * dt);
                 tp.detachedY += tp.detachedVy * dt;
-                tp.detachedX += Math.sin(tp.wavePhase * 1.5) * 45 * dt;
-                tp.detachedRot += Math.cos(tp.wavePhase) * 2.2 * dt;
+                tp.detachedX += Math.sin(tp.wavePhase * 1.5) * (isDouble ? 34 : 58) * dt;
+                tp.detachedRot += Math.cos(tp.wavePhase) * (isDouble ? 1.8 : 2.6) * dt;
               }
 
               if (!tp.overlayShown) {
                 tp.overlayDelay -= dt;
                 if (tp.overlayDelay <= 0) {
                   tp.overlayShown = true;
-                  api.showBurstOverlay(tp.pendingOno, tp.pendingMsg, this.texts.respawnLabel);
+                  const isLong = tp.totalMeters >= 120;
+                  const respawnLabel = `タップで新品${isLong ? "2倍120m" : "60m"}ロールを補充`;
+                  api.showBurstOverlay(tp.pendingOno, tp.pendingMsg, respawnLabel);
                 }
               }
             }
@@ -7447,6 +7625,8 @@
 
           onBurst(state, api) {
             const tp = state.tp;
+            const isLong = tp.totalMeters >= 120;
+            const isDouble = tp.ply === "double";
             state.alive = false;
             state.tension = 1;
             tp.spinVel = 0;
@@ -7457,9 +7637,9 @@
               for (let k = 0; k < rem; k++) api.incrementAction();
             }
 
-            const rollY = Math.max(176, api.centerY - api.baseRadius * 0.82);
+            const { rollCy: rollY } = this.getRollMetrics(api.baseRadius, api.viewH, api.centerY, isLong, isDouble);
 
-            tp.emptySpin = 18;
+            tp.emptySpin = isDouble ? 16 : 20;
             tp.flapVel = 14;
             tp.detachedX = api.centerX;
             tp.detachedY = rollY + 40;
@@ -7467,16 +7647,17 @@
             tp.detachedRot = 0;
 
             state.velY = -120;
-            state.screenShake = 12;
+            state.screenShake = isLong ? 15 : 11;
             tp.overlayShown = false;
             tp.overlayDelay = 0.68;
             state.respawnReadyAt = performance.now() + 920;
 
-            SoundEngine.playTpEmpty();
+            SoundEngine.playTpEmpty(tp.ply);
             api.pulseSubHUD();
 
-            api.addShockwave(api.centerX, rollY, 16, api.baseRadius * 1.65, 0.38, state.palette.accent);
-            for (let i = 0; i < 36; i++) {
+            api.addShockwave(api.centerX, rollY, 16, api.baseRadius * (isLong ? 1.85 : 1.58), 0.38, state.palette.accent);
+            const pCount = isLong ? 44 : 32;
+            for (let i = 0; i < pCount; i++) {
               const ang = Math.random() * Math.PI * 2;
               const spd = 130 + Math.random() * 320;
               api.addParticle({
@@ -7494,47 +7675,62 @@
               });
             }
 
-            api.addPopup("100m完走!!🎉", api.centerX, rollY - 18, "#ff2e4c", 36);
-            tp.pendingOno = this.texts.emptyOno;
-            tp.pendingMsg = pick(this.texts.emptyMessages);
+            const popText = isLong ? "2倍120m完走!!🎉" : "60m完走!!🎉";
+            api.addPopup(popText, api.centerX, rollY - 18, "#ff2e4c", isLong ? 34 : 36);
+            tp.pendingOno = isLong ? "2倍120m完全制覇!!" : "60m完全制覇!!";
+            tp.pendingMsg = pick(isLong ? this.texts.emptyMessages120 : this.texts.emptyMessages60);
           },
 
-          drawEmbossMotif(ctx, pattern, x, y, r, color) {
+          drawEmbossMotif(ctx, pattern, x, y, r, color, alpha = 0.55, embossed = false) {
             ctx.save();
             ctx.translate(x, y);
-            ctx.fillStyle = color;
-            ctx.globalAlpha = 0.55;
-            if (pattern === "flower") {
-              for (let k = 0; k < 5; k++) {
-                const a = (k / 5) * Math.PI * 2;
+            const drawShape = () => {
+              if (pattern === "flower") {
+                for (let k = 0; k < 5; k++) {
+                  const a = (k / 5) * Math.PI * 2;
+                  ctx.beginPath();
+                  ctx.arc(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, r * 0.42, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+                ctx.fillStyle = "#ffd166";
                 ctx.beginPath();
-                ctx.arc(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, r * 0.42, 0, Math.PI * 2);
+                ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (pattern === "leaf") {
+                ctx.rotate(-0.4);
+                ctx.beginPath();
+                ctx.ellipse(0, 0, r * 0.85, r * 0.42, 0, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (pattern === "star") {
+                ctx.beginPath();
+                for (let k = 0; k < 10; k++) {
+                  const rr = k % 2 === 0 ? r : r * 0.45;
+                  const a = (k * Math.PI) / 5 - Math.PI / 2;
+                  if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+                  else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+                }
+                ctx.closePath();
+                ctx.fill();
+              } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
                 ctx.fill();
               }
-              ctx.fillStyle = "#ffd166";
-              ctx.beginPath();
-              ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
-              ctx.fill();
-            } else if (pattern === "leaf") {
-              ctx.rotate(-0.4);
-              ctx.beginPath();
-              ctx.ellipse(0, 0, r * 0.85, r * 0.42, 0, 0, Math.PI * 2);
-              ctx.fill();
-            } else if (pattern === "star") {
-              ctx.beginPath();
-              for (let k = 0; k < 10; k++) {
-                const rr = k % 2 === 0 ? r : r * 0.45;
-                const a = (k * Math.PI) / 5 - Math.PI / 2;
-                if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-                else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-              }
-              ctx.closePath();
-              ctx.fill();
-            } else {
-              ctx.beginPath();
-              ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
-              ctx.fill();
+            };
+
+            if (embossed) {
+              // ダブル時：くっきり凹凸エンボス感（ハイライト＋濃い本体）
+              ctx.save();
+              ctx.translate(1.2, 1.3);
+              ctx.fillStyle = "rgba(43, 45, 66, 0.16)";
+              ctx.globalAlpha = 0.8;
+              drawShape();
+              ctx.restore();
             }
+
+            ctx.fillStyle = color;
+            ctx.globalAlpha = alpha;
+            drawShape();
             ctx.restore();
           },
 
@@ -7545,14 +7741,14 @@
             const pal = state.palette;
             const progress = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
             const remain = 1 - progress;
+            const isLong = tp.totalMeters >= 120;
+            const isDouble = tp.ply === "double";
             const outline = "#2b2d42";
 
-            // 垂れ下がる紙を長くたっぷり見せるため、ロールを上寄りに配置！
+            // 上部HUD＋切替UIの下に余裕を持って配置（390x844で重ならない）
+            const { rollW, coreR, fullR, rollCy: baseRollCy } = this.getRollMetrics(baseR, viewH, cy, isLong, isDouble);
             const rollCx = cx + state.offsetX * 0.25;
-            const rollCy = Math.max(176, cy - baseR * 0.82) + state.offsetY * 0.2;
-            const rollW = clamp(baseR * 1.48, 134, 204);
-            const coreR = clamp(baseR * 0.22, 20, 31);
-            const fullR = clamp(baseR * 0.66, 58, 88);
+            const rollCy = baseRollCy + state.offsetY * 0.18;
             const curR = state.alive ? lerp(coreR + 5, fullR, Math.pow(remain, 0.78)) : coreR;
 
             /* === 1. ホルダーの背面ベースプレート＆左右アーム === */
@@ -7585,30 +7781,61 @@
 
             /* === 2. 長〜く垂れ下がるトイレットペーパーの帯 === */
             const pileBaseY = viewH - 62;
-            const pileMaxRise = Math.min(viewH * 0.34, 240);
+            const pileMaxRise = Math.min(
+              viewH * (isLong ? 0.40 : 0.27) * (isDouble ? 1.14 : 0.95),
+              isLong ? (isDouble ? 310 : 275) : (isDouble ? 215 : 185)
+            );
             const curPileTopY = pileBaseY - progress * pileMaxRise;
             const stripW = rollW * 0.94;
             const startY = rollCy + curR * 0.32;
 
             if (state.alive) {
               // 最初から画面の中段〜下部まで長く垂らし、引き始めると床の山まで一直線に繋がる！
-              const minLongHang = Math.min(viewH - 135, startY + Math.max(210, viewH * 0.38));
+              const minLongHang = Math.min(viewH - 135, startY + Math.max(195, viewH * 0.35));
               const hangBottomY = tp.pulledMeters < 0.2
                 ? minLongHang
                 : Math.max(minLongHang, curPileTopY + 54);
 
               const segs = 20;
-              const swayAmp = 4 + Math.min(tp.spinVel, 24) * 1.05;
+              // シングルは大きく軽やかにヒラヒラ揺れ、ダブルはしっとり重厚に揺れる
+              const swayAmp = isDouble
+                ? (3.0 + Math.min(tp.spinVel, 24) * 0.72)
+                : (7.2 + Math.min(tp.spinVel, 26) * 1.48);
+              const waveAmpW = isDouble ? 0.018 : 0.042;
 
               const leftPts = [];
               const rightPts = [];
               for (let i = 0; i <= segs; i++) {
                 const t = i / segs;
                 const sy = lerp(startY, hangBottomY, t);
-                const sway = Math.sin(t * 5.2 - tp.wavePhase * 1.6) * swayAmp * t;
-                const widthWave = 1 + Math.sin(t * 3.1 - tp.wavePhase) * 0.025 * t;
+                const sway = Math.sin(t * (isDouble ? 4.6 : 5.8) - tp.wavePhase * 1.6) * swayAmp * t;
+                const widthWave = 1 + Math.sin(t * 3.1 - tp.wavePhase) * waveAmpW * t;
                 leftPts.push({ x: rollCx - stripW * 0.5 * widthWave + sway, y: sy });
                 rightPts.push({ x: rollCx + stripW * 0.5 * widthWave + sway, y: sy });
+              }
+
+              // ダブル専用：2枚重ねの「下側レイヤー（2枚目）」をわずかにずらして厚み表現！
+              if (isDouble) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(leftPts[0].x + 4.5, leftPts[0].y + 3);
+                for (let i = 1; i <= segs; i++) {
+                  const t = i / segs;
+                  const drift = 4.5 + Math.sin(t * 4 - tp.wavePhase) * 1.6;
+                  ctx.lineTo(leftPts[i].x + drift, leftPts[i].y + 4.5);
+                }
+                for (let i = segs; i >= 0; i--) {
+                  const t = i / segs;
+                  const drift = 4.5 + Math.sin(t * 4 - tp.wavePhase) * 1.6;
+                  ctx.lineTo(rightPts[i].x + drift, rightPts[i].y + 4.5);
+                }
+                ctx.closePath();
+                ctx.fillStyle = mixColor(pal.shade, "#94a3b8", 0.16);
+                ctx.fill();
+                ctx.lineWidth = 2.4;
+                ctx.strokeStyle = "rgba(43, 45, 66, 0.72)";
+                ctx.stroke();
+                ctx.restore();
               }
 
               ctx.save();
@@ -7618,6 +7845,9 @@
               for (let i = segs; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
               ctx.closePath();
 
+              // シングルはわずかに透け感を持たせて薄手を表現、ダブルは不透明でふっくら
+              ctx.save();
+              ctx.globalAlpha = isDouble ? 1.0 : 0.82;
               const stripGrad = ctx.createLinearGradient(0, startY, 0, hangBottomY);
               stripGrad.addColorStop(0, pal.shade);
               stripGrad.addColorStop(0.14, pal.paper);
@@ -7625,18 +7855,22 @@
               stripGrad.addColorStop(1, pal.shade);
               ctx.fillStyle = stripGrad;
               ctx.fill();
+              ctx.restore();
 
               // ミシン目（点線）とエンボス柄を長い帯に沿ってたっぷり描画
               ctx.save();
               ctx.clip();
               const sheetH = 66;
               const scrollMod = tp.paperScroll % sheetH;
-              ctx.strokeStyle = "rgba(43, 45, 66, 0.28)";
-              ctx.lineWidth = 2;
+              ctx.strokeStyle = isDouble ? "rgba(43, 45, 66, 0.36)" : "rgba(43, 45, 66, 0.22)";
+              ctx.lineWidth = isDouble ? 2.3 : 1.7;
               ctx.setLineDash([5, 6]);
+              const freqMul = isDouble ? 4.6 : 5.8;
+              const embAlpha = isDouble ? 0.86 : 0.34;
+              const embSize = isDouble ? 9.4 : 6.8;
               for (let py = startY - sheetH + scrollMod; py <= hangBottomY + sheetH; py += sheetH) {
                 const t = clamp((py - startY) / Math.max(1, hangBottomY - startY), 0, 1);
-                const sway = Math.sin(t * 5.2 - tp.wavePhase * 1.6) * swayAmp * t;
+                const sway = Math.sin(t * freqMul - tp.wavePhase * 1.6) * swayAmp * t;
                 ctx.beginPath();
                 ctx.moveTo(rollCx - stripW * 0.55 + sway, py);
                 ctx.lineTo(rollCx + stripW * 0.55 + sway, py);
@@ -7644,21 +7878,45 @@
 
                 const midY = py + sheetH * 0.5;
                 if (midY > startY && midY < hangBottomY) {
-                  this.drawEmbossMotif(ctx, pal.pattern, rollCx - stripW * 0.24 + sway, midY, 8.2, pal.emboss);
-                  this.drawEmbossMotif(ctx, pal.pattern, rollCx + stripW * 0.24 + sway, midY, 8.2, pal.emboss);
+                  this.drawEmbossMotif(ctx, pal.pattern, rollCx - stripW * 0.25 + sway, midY, embSize, pal.emboss, embAlpha, isDouble);
+                  this.drawEmbossMotif(ctx, pal.pattern, rollCx + stripW * 0.25 + sway, midY, embSize, pal.emboss, embAlpha, isDouble);
+                  if (isDouble) {
+                    // ダブル時は中央にもくっきりエンボスを追加してリッチな2枚重ね感
+                    this.drawEmbossMotif(ctx, pal.pattern, rollCx + sway, midY - sheetH * 0.22, embSize * 0.78, pal.emboss, 0.72, true);
+                  }
                 }
               }
               ctx.setLineDash([]);
+
+              // ダブル時：左右エッジの内側にふっくらステッチ線（2枚圧着ライン）
+              if (isDouble) {
+                ctx.strokeStyle = "rgba(43, 45, 66, 0.16)";
+                ctx.lineWidth = 1.6;
+                ctx.setLineDash([3, 5]);
+                ctx.beginPath();
+                for (let i = 0; i <= segs; i++) {
+                  if (i === 0) ctx.moveTo(leftPts[i].x + 8, leftPts[i].y);
+                  else ctx.lineTo(leftPts[i].x + 8, leftPts[i].y);
+                }
+                ctx.stroke();
+                ctx.beginPath();
+                for (let i = 0; i <= segs; i++) {
+                  if (i === 0) ctx.moveTo(rightPts[i].x - 8, rightPts[i].y);
+                  else ctx.lineTo(rightPts[i].x - 8, rightPts[i].y);
+                }
+                ctx.stroke();
+                ctx.setLineDash([]);
+              }
               ctx.restore();
 
-              // 外枠
-              ctx.lineWidth = 3.2;
-              ctx.strokeStyle = outline;
+              // 外枠（シングルは繊細め、ダブルはしっかり厚み枠）
+              ctx.lineWidth = isDouble ? 3.5 : 2.6;
+              ctx.strokeStyle = isDouble ? outline : "rgba(43, 45, 66, 0.82)";
               ctx.stroke();
               ctx.restore();
             }
 
-            /* === 3. トイレットペーパー本体ロール（100m完走時は茶色い芯のみ） === */
+            /* === 3. トイレットペーパー本体ロール（完走時は茶色い芯のみ） === */
             ctx.save();
             ctx.translate(rollCx, rollCy);
 
@@ -7666,8 +7924,8 @@
               drawRoundedRect(ctx, -rollW * 0.5, -curR, rollW, curR * 2, Math.min(18, curR * 0.5));
               const rollGrad = ctx.createLinearGradient(0, -curR, 0, curR);
               rollGrad.addColorStop(0, pal.shade);
-              rollGrad.addColorStop(0.26, pal.paper);
-              rollGrad.addColorStop(0.62, pal.paper);
+              rollGrad.addColorStop(0.24, pal.paper);
+              rollGrad.addColorStop(0.64, pal.paper);
               rollGrad.addColorStop(1, pal.shade);
               ctx.fillStyle = rollGrad;
               ctx.fill();
@@ -7676,43 +7934,69 @@
               ctx.clip();
               const bandStep = 52;
               const bOff = (tp.paperScroll * 0.72) % bandStep;
-              ctx.strokeStyle = "rgba(43, 45, 66, 0.22)";
-              ctx.lineWidth = 2;
+              ctx.strokeStyle = isDouble ? "rgba(43, 45, 66, 0.30)" : "rgba(43, 45, 66, 0.18)";
+              ctx.lineWidth = isDouble ? 2.2 : 1.6;
               ctx.setLineDash([4, 6]);
+              const rollEmbAlpha = isDouble ? 0.84 : 0.34;
+              const rollEmbSize = isDouble ? 7.8 : 5.8;
               for (let ry = -curR - bandStep + bOff; ry <= curR + bandStep; ry += bandStep) {
                 ctx.beginPath();
                 ctx.moveTo(-rollW * 0.5, ry);
                 ctx.lineTo(rollW * 0.5, ry);
                 ctx.stroke();
-                this.drawEmbossMotif(ctx, pal.pattern, -rollW * 0.26, ry + bandStep * 0.5, 6.8, pal.emboss);
-                this.drawEmbossMotif(ctx, pal.pattern, 0, ry + bandStep * 0.5, 6.8, pal.emboss);
-                this.drawEmbossMotif(ctx, pal.pattern, rollW * 0.26, ry + bandStep * 0.5, 6.8, pal.emboss);
+                this.drawEmbossMotif(ctx, pal.pattern, -rollW * 0.26, ry + bandStep * 0.5, rollEmbSize, pal.emboss, rollEmbAlpha, isDouble);
+                this.drawEmbossMotif(ctx, pal.pattern, 0, ry + bandStep * 0.5, rollEmbSize, pal.emboss, rollEmbAlpha, isDouble);
+                this.drawEmbossMotif(ctx, pal.pattern, rollW * 0.26, ry + bandStep * 0.5, rollEmbSize, pal.emboss, rollEmbAlpha, isDouble);
               }
               ctx.setLineDash([]);
 
               if (remain < 0.2) {
-                ctx.fillStyle = `rgba(176, 125, 86, ${((0.2 - remain) / 0.2 * 0.45).toFixed(2)})`;
+                ctx.fillStyle = `rgba(176, 125, 86, ${((0.2 - remain) / 0.2 * (isDouble ? 0.38 : 0.54)).toFixed(2)})`;
                 ctx.fillRect(-rollW * 0.5, -coreR, rollW, coreR * 2);
               }
               ctx.restore();
 
               drawRoundedRect(ctx, -rollW * 0.5, -curR, rollW, curR * 2, Math.min(18, curR * 0.5));
-              ctx.lineWidth = 4;
+              ctx.lineWidth = isDouble ? 4.2 : 3.4;
               ctx.strokeStyle = outline;
               ctx.stroke();
 
-              // 左端の渦巻き断面＆芯穴
+              // 左端の渦巻き断面＆芯穴（2倍巻き120mは巻き数多め・ダブルは2層リング表現！）
+              const sideRx = Math.min(isLong ? 16 : 13, curR * 0.23);
               ctx.beginPath();
-              ctx.ellipse(-rollW * 0.46, 0, Math.min(13, curR * 0.22), curR * 0.94, 0, 0, Math.PI * 2);
+              ctx.ellipse(-rollW * 0.46, 0, sideRx, curR * 0.94, 0, 0, Math.PI * 2);
               ctx.fillStyle = pal.shade;
               ctx.fill();
               ctx.lineWidth = 2.6;
               ctx.strokeStyle = outline;
               ctx.stroke();
+
+              // 断面の巻き線（2倍巻きは密に、ダブルは2枚重ねペア線！）
+              const ringCount = isLong ? 4 : 2;
+              for (let rIdx = 1; rIdx <= ringCount; rIdx++) {
+                const frac = rIdx / (ringCount + 1);
+                const rrx = lerp(Math.min(5, curR * 0.09), sideRx, frac);
+                const rry = lerp(coreR * 0.76, curR * 0.9, frac);
+                ctx.beginPath();
+                ctx.ellipse(-rollW * 0.46, 0, rrx, rry, 0, 0, Math.PI * 2);
+                ctx.strokeStyle = isDouble ? "rgba(43, 45, 66, 0.34)" : "rgba(43, 45, 66, 0.20)";
+                ctx.lineWidth = isDouble ? 1.5 : 1.0;
+                ctx.stroke();
+                if (isDouble && rrx > 6.5) {
+                  ctx.beginPath();
+                  ctx.ellipse(-rollW * 0.46, 0, Math.max(2, rrx - 1.6), Math.max(4, rry - 2.6), 0, 0, Math.PI * 2);
+                  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+                  ctx.lineWidth = 1.2;
+                  ctx.stroke();
+                }
+              }
+
               ctx.beginPath();
               ctx.ellipse(-rollW * 0.46, 0, Math.min(5, curR * 0.09), coreR * 0.72, 0, 0, Math.PI * 2);
               ctx.fillStyle = "#9c6644";
               ctx.fill();
+              ctx.lineWidth = 2.2;
+              ctx.strokeStyle = outline;
               ctx.stroke();
 
               // 高速回転中のスピードアーク線
@@ -7733,7 +8017,7 @@
                 ctx.restore();
               }
             } else {
-              /* --- 100m完走！空っぽになった茶色い芯 --- */
+              /* --- 完走！空っぽになった茶色い芯 --- */
               drawRoundedRect(ctx, -rollW * 0.5, -coreR, rollW, coreR * 2, 10);
               const coreGrad = ctx.createLinearGradient(0, -coreR, 0, coreR);
               coreGrad.addColorStop(0, "#8d5b3c");
@@ -7787,7 +8071,7 @@
             ctx.save();
             const hingeY = rollCy - fullR * 0.9;
             ctx.translate(rollCx, hingeY);
-            const flapLiftY = (fullR - curR) * 0.55 - tp.flapBounce * 26;
+            const flapLiftY = (fullR - curR) * 0.55 - tp.flapBounce * 24;
             ctx.translate(0, flapLiftY);
 
             const flapW = rollW + 18;
@@ -7813,14 +8097,14 @@
             ctx.lineWidth = 2.2;
             ctx.stroke();
 
-            // カバー上の表情（通常・爆速カラカラ興奮・100m完走ニコニコ）
+            // カバー上の表情（通常・爆速カラカラ興奮・完走ニコニコ）
             const fEyeX = 22;
             const fEyeY = 10;
             ctx.strokeStyle = outline;
             ctx.fillStyle = outline;
             ctx.lineCap = "round";
             if (!state.alive) {
-              // 100m完走：ニコニコやり切った顔（^ ^）
+              // 完走：ニコニコやり切った顔（^ ^）
               ctx.lineWidth = 3;
               [-fEyeX, fEyeX].forEach((x) => {
                 ctx.beginPath();
@@ -7860,32 +8144,45 @@
             }
             ctx.restore();
 
-            /* === 5. 100m完走時：最後の1枚がヒラヒラ舞い落ちる === */
+            /* === 5. 完走時：最後の1枚がヒラヒラ舞い落ちる === */
             if (!state.alive) {
               ctx.save();
               ctx.translate(tp.detachedX, tp.detachedY);
               ctx.rotate(tp.detachedRot);
+              if (isDouble) {
+                // ダブルの2枚目レイヤー
+                drawRoundedRect(ctx, -rollW * 0.42 + 4, -24 + 4, rollW * 0.84, 48, 5);
+                ctx.fillStyle = pal.shade;
+                ctx.fill();
+                ctx.lineWidth = 2.2;
+                ctx.strokeStyle = "rgba(43, 45, 66, 0.72)";
+                ctx.stroke();
+              }
+              ctx.globalAlpha = isDouble ? 1.0 : 0.84;
               drawRoundedRect(ctx, -rollW * 0.42, -24, rollW * 0.84, 48, 5);
               ctx.fillStyle = pal.paper;
               ctx.fill();
-              ctx.lineWidth = 3;
+              ctx.lineWidth = isDouble ? 3.2 : 2.5;
               ctx.strokeStyle = outline;
               ctx.stroke();
-              this.drawEmbossMotif(ctx, pal.pattern, -20, 0, 8, pal.emboss);
-              this.drawEmbossMotif(ctx, pal.pattern, 20, 0, 8, pal.emboss);
+              this.drawEmbossMotif(ctx, pal.pattern, -20, 0, isDouble ? 9 : 7, pal.emboss, isDouble ? 0.85 : 0.38, isDouble);
+              this.drawEmbossMotif(ctx, pal.pattern, 20, 0, isDouble ? 9 : 7, pal.emboss, isDouble ? 0.85 : 0.38, isDouble);
               ctx.restore();
             }
 
             /* === 6. 画面下部にモリモリ積み上がるトイレットペーパーの山!! === */
             if (progress > 0.006) {
               ctx.save();
-              const mountainW = viewW * (0.58 + progress * 0.56);
-              const mountainH = 26 + progress * pileMaxRise;
+              const wBase = isLong ? 0.64 : 0.52;
+              const wGrow = isLong ? 0.62 : 0.48;
+              const doubleWMul = isDouble ? 1.08 : 0.96;
+              const mountainW = viewW * (wBase + progress * wGrow) * doubleWMul;
+              const mountainH = (isDouble ? 32 : 24) + progress * pileMaxRise;
 
               ctx.beginPath();
               ctx.moveTo(cx - mountainW * 0.65, viewH + 20);
-              ctx.quadraticCurveTo(cx - mountainW * 0.48, pileBaseY - mountainH * 0.45, cx - mountainW * 0.2, pileBaseY - mountainH * 0.85);
-              ctx.quadraticCurveTo(cx, pileBaseY - mountainH * 1.12, cx + mountainW * 0.22, pileBaseY - mountainH * 0.82);
+              ctx.quadraticCurveTo(cx - mountainW * 0.48, pileBaseY - mountainH * 0.45, cx - mountainW * 0.2, pileBaseY - mountainH * 0.86);
+              ctx.quadraticCurveTo(cx, pileBaseY - mountainH * (isDouble ? 1.16 : 1.10), cx + mountainW * 0.22, pileBaseY - mountainH * 0.83);
               ctx.quadraticCurveTo(cx + mountainW * 0.48, pileBaseY - mountainH * 0.45, cx + mountainW * 0.65, viewH + 20);
               ctx.closePath();
 
@@ -7895,20 +8192,34 @@
               mGrad.addColorStop(1, mixColor(pal.shade, "#94a3b8", 0.25));
               ctx.fillStyle = mGrad;
               ctx.fill();
-              ctx.lineWidth = 3.5;
+              ctx.lineWidth = isDouble ? 3.8 : 3.2;
               ctx.strokeStyle = outline;
               ctx.stroke();
 
               for (const f of tp.folds) {
                 if (progress < f.threshold) continue;
                 const appear = clamp((progress - f.threshold) / 0.06, 0, 1);
-                const fx = cx + f.nx * (viewW * 0.38);
+                const fx = cx + f.nx * (viewW * (isLong ? 0.42 : 0.36));
                 const fy = pileBaseY - f.ny * mountainH + 14;
 
                 ctx.save();
                 ctx.translate(fx, fy);
                 ctx.rotate(f.rot);
                 ctx.scale(appear, appear);
+
+                if (isDouble) {
+                  // ダブル時：折り重なりの2層目エッジでふっくらボリューム表現
+                  ctx.beginPath();
+                  ctx.moveTo(-f.w * 0.5 + 3, 3.5);
+                  ctx.quadraticCurveTo(3, -f.h + f.curl * 0.2 + 3.5, f.w * 0.5 + 3, 3.5);
+                  ctx.quadraticCurveTo(3, f.h * 0.72 + 3.5, -f.w * 0.5 + 3, 3.5);
+                  ctx.closePath();
+                  ctx.fillStyle = pal.shade;
+                  ctx.fill();
+                  ctx.lineWidth = 1.8;
+                  ctx.strokeStyle = "rgba(43, 45, 66, 0.48)";
+                  ctx.stroke();
+                }
 
                 ctx.beginPath();
                 ctx.moveTo(-f.w * 0.5, 0);
@@ -7917,12 +8228,14 @@
                 ctx.closePath();
 
                 ctx.fillStyle = pal.paper;
+                ctx.globalAlpha = isDouble ? 1.0 : 0.88;
                 ctx.fill();
-                ctx.lineWidth = 2.6;
+                ctx.globalAlpha = 1;
+                ctx.lineWidth = isDouble ? 2.8 : 2.3;
                 ctx.strokeStyle = "rgba(43, 45, 66, 0.72)";
                 ctx.stroke();
 
-                ctx.strokeStyle = "rgba(43, 45, 66, 0.22)";
+                ctx.strokeStyle = isDouble ? "rgba(43, 45, 66, 0.30)" : "rgba(43, 45, 66, 0.18)";
                 ctx.lineWidth = 1.6;
                 ctx.setLineDash([3, 4]);
                 ctx.beginPath();
@@ -7955,9 +8268,15 @@
       const statsBarEl = document.getElementById("stats-bar");
       const soundBtnEl = document.getElementById("sound-btn");
       const charSwitcherEl = document.getElementById("char-switcher");
+      const hudTopEl = document.querySelector(".hud-top");
       const subHudEl = document.getElementById("sub-hud");
       const subHudTextEl = document.getElementById("sub-hud-text");
       const subPowerTagEl = document.getElementById("sub-power-tag");
+      const tpControlsEl = document.getElementById("tp-controls");
+      const tpConfig = {
+        length: 60,     // 60 | 120
+        ply: "single"   // "single" | "double"
+      };
       const gaugeWrapEl = document.getElementById("gauge-wrap");
       const gaugeLabelEl = document.getElementById("gauge-label");
       const gaugePercentEl = document.getElementById("gauge-percent");
@@ -8178,6 +8497,7 @@
           showBurstOverlay(ono, msg, cta) {
             stopSpeechTyping();
             const obj = getCurrentObject();
+            const hud = obj.getHud ? obj.getHud(state) : obj.hud;
             const isSpeech = obj.overlayStyle === "speech";
             burstOverlayEl.classList.toggle("pos-bottom", obj.overlayPosition === "bottom");
             burstOverlayEl.classList.toggle("speech-mode", isSpeech);
@@ -8185,7 +8505,7 @@
             respawnCtaEl.textContent = cta;
             respawnCtaOutsideEl.textContent = cta;
             burstOverlayEl.classList.add("visible");
-            hintPillEl.textContent = obj.hud.hintDead;
+            hintPillEl.textContent = hud.hintDead;
             dangerVignetteEl.style.opacity = "0";
 
             if (isSpeech) {
@@ -8263,7 +8583,8 @@
         stopSpeechTyping();
         burstOverlayEl.classList.remove("visible", "pos-bottom", "speech-mode");
         dangerVignetteEl.style.opacity = "0";
-        hintPillEl.textContent = obj.hud.hintAlive;
+        const hud = obj.getHud ? obj.getHud(state) : obj.hud;
+        hintPillEl.textContent = hud.hintAlive;
         updateSubHUD();
         if (playSound) SoundEngine.playSpawn();
       }
@@ -8434,6 +8755,71 @@
         }
       });
 
+      function syncTpControlUI() {
+        if (!tpControlsEl) return;
+        for (const btn of tpControlsEl.querySelectorAll("[data-tp-length]")) {
+          const isActive = Number(btn.dataset.tpLength) === tpConfig.length;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", String(isActive));
+        }
+        for (const btn of tpControlsEl.querySelectorAll("[data-tp-ply]")) {
+          const isActive = btn.dataset.tpPly === tpConfig.ply;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", String(isActive));
+        }
+      }
+
+      function setupTpControls() {
+        if (!tpControlsEl) return;
+        const stopOnly = (e) => {
+          e.stopPropagation();
+        };
+        tpControlsEl.addEventListener("pointerdown", stopOnly);
+        tpControlsEl.addEventListener("touchstart", stopOnly, { passive: true });
+        tpControlsEl.addEventListener("click", stopOnly);
+
+        for (const btn of tpControlsEl.querySelectorAll(".tp-toggle-btn")) {
+          btn.addEventListener("pointerdown", stopOnly);
+          btn.addEventListener("touchstart", stopOnly, { passive: true });
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            SoundEngine.unlock();
+
+            let changed = false;
+            if (btn.dataset.tpLength) {
+              const nextLen = Number(btn.dataset.tpLength) === 120 ? 120 : 60;
+              if (tpConfig.length !== nextLen) {
+                tpConfig.length = nextLen;
+                changed = true;
+              }
+            }
+            if (btn.dataset.tpPly) {
+              const nextPly = btn.dataset.tpPly === "double" ? "double" : "single";
+              if (tpConfig.ply !== nextPly) {
+                tpConfig.ply = nextPly;
+                changed = true;
+              }
+            }
+            if (!changed) return;
+
+            syncTpControlUI();
+            if (currentObjectId === "tp") {
+              clearLongPressTimer();
+              pointer.active = false;
+              pointer.id = null;
+              popups.length = 0;
+              shockwaves.length = 0;
+              particles.length = 0;
+              respawnObject(true, false);
+              const plyText = tpConfig.ply === "double" ? "ダブル" : "シングル";
+              const lenText = tpConfig.length >= 120 ? "2倍120m" : "60m";
+              getApi().addPopup(`${plyText} ${lenText}♪`, centerX, centerY + 20, tpConfig.ply === "double" ? "#e05780" : "#0096c7", 28);
+            }
+          });
+        }
+        syncTpControlUI();
+      }
+
       soundBtnEl.addEventListener("click", (e) => {
         e.stopPropagation();
         SoundEngine.enabled = !SoundEngine.enabled;
@@ -8462,6 +8848,7 @@
        * 7. メイン物理更新＆描画ループ
        * ========================================================= */
       function updateGaugeUI(obj) {
+        const hud = obj.getHud ? obj.getHud(state) : obj.hud;
         const pct = Math.round(clamp(state.tension, 0, 1) * 100);
         gaugeFillEl.style.width = `${pct}%`;
         gaugePercentEl.textContent = `${pct}%`;
@@ -8471,13 +8858,13 @@
         gaugeWrapEl.classList.toggle("danger", state.alive && pct >= 70);
 
         if (!state.alive) {
-          gaugeLabelEl.textContent = obj.hud.gaugeBurst;
+          gaugeLabelEl.textContent = hud.gaugeBurst;
         } else if (state.isHolding) {
           const cries = obj.texts.holdCry;
           const idx = Math.min(cries.length - 1, Math.floor(state.tension * cries.length));
           gaugeLabelEl.textContent = `${obj.tabIcon} ${cries[idx]}`;
         } else {
-          gaugeLabelEl.textContent = obj.hud.gaugeIdle;
+          gaugeLabelEl.textContent = hud.gaugeIdle;
         }
 
         if (currentObjectId === "pet" || currentObjectId === "snack" || currentObjectId === "film" || currentObjectId === "tp") {
@@ -8814,6 +9201,7 @@
         document.body.classList.add(getCurrentObject().bodyClass);
       }
       buildCharacterSwitcher();
+      setupTpControls();
       loadStats();
       resizeCanvas();
       respawnObject(false, true);
