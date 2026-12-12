@@ -39,6 +39,7 @@
       height: 100%;
       overflow: hidden;
       overscroll-behavior: none;
+      overscroll-behavior-y: none;
       touch-action: none;
       font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "BIZ UDPGothic", -apple-system, BlinkMacSystemFont, sans-serif;
       color: var(--ink);
@@ -294,6 +295,7 @@
       height: 100%;
       display: block;
       touch-action: none;
+      overscroll-behavior-y: none;
       z-index: 1;
     }
 
@@ -605,6 +607,21 @@
       border-radius: 999px;
       letter-spacing: 0.02em;
       text-align: center;
+      transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .hint-pill.nudge {
+      background: #fff3bf;
+      color: var(--ink);
+      box-shadow: 0 0 0 3px rgba(255, 183, 3, 0.55);
+      animation: hintNudge 0.42s ease;
+    }
+
+    @keyframes hintNudge {
+      0% { transform: translateY(0) scale(1); }
+      30% { transform: translateY(4px) scale(1.04); }
+      65% { transform: translateY(-2px) scale(1.02); }
+      100% { transform: translateY(0) scale(1); }
     }
 
     /* 破裂・噴射・ベシャッ後のオーバーレイメッセージ */
@@ -7235,7 +7252,7 @@
 
         /* -------------------------------------------------------
          * キャラ7：トイレットペーパー（60m / 2倍巻き120m × シングル / ダブル）！
-         *          連打でグイグイ引く（下にスワイプ・長押しでも爆速カラカラ！）
+         *          下にスワイプ／フリックで勢いよく回転させて引き出す！
          * ------------------------------------------------------- */
         tp: {
           id: "tp",
@@ -7252,7 +7269,7 @@
             burstLabel: "空芯",
             gaugeIdle: "🧻 1ロール消費ゲージ（60m）",
             gaugeBurst: "🎉 60m完全制覇!!",
-            hintAlive: "連打でグイグイ引く ／ 下にスワイプ・長押しでも爆速カラカラ！",
+            hintAlive: "👇 下にスワイプ／フリックで勢いよく引き出す！",
             hintDead: "画面をタップで新品60mロールを補充"
           },
           // 完走ごとに変わるロールのカラー＆エンボスバリエーション
@@ -7353,14 +7370,16 @@
               spinVel: 0,             // 回転放出速度 (m/s)
               paperScroll: 0,         // リボン上のミシン目スクロール量 (px)
               rollAngle: 0,
-              lastTapAt: 0,           // 前回タップ時刻（連打ブースト用）
-              rapidCombo: 0,          // 連打コンボ数
               lastY: 0,
               lastX: 0,
+              lastDragAt: 0,          // 最後に下方向へ動かした時刻
+              hasDraggedDown: false,  // 今回のジェスチャーで下方向ドラッグしたか
+              dragSamples: [],        // フリック初速計測用の直近サンプル
               flapBounce: 0,
               flapVel: 0,
               rattleTimer: 0,
               popupCooldown: 0,
+              guideCooldown: 0,
               wavePhase: 0,
               folds,
               emptySpin: 0,
@@ -7394,105 +7413,103 @@
             return { text: `🧻 ${specLabel}・${tp.pulledMeters.toFixed(1)}m`, tag, level };
           },
 
-          onTap(x, y, state, api) {
+          showSwipeGuide(x, y, state, api) {
             const tp = state.tp;
             if (!tp || !state.alive) return;
-            const isDouble = tp.ply === "double";
-
-            const now = performance.now();
-            const gapMs = tp.lastTapAt > 0 ? (now - tp.lastTapAt) : 999;
-            tp.lastTapAt = now;
-
-            // 連打するほどコンボが伸びて気持ちよくグングン加速！
-            if (gapMs < 260) {
-              tp.rapidCombo = Math.min(12, tp.rapidCombo + 1);
-            } else {
-              tp.rapidCombo = 0;
-            }
-
-            // シングルは少し軽快に回転、ダブルはしっとり重厚な手応え
-            const speedMul = isDouble ? 0.94 : 1.16;
-            const maxSpin = isDouble ? 36 : 44;
-            const pullBurst = (11.2 + Math.min(tp.rapidCombo, 8) * 1.55) * speedMul;
-            tp.spinVel = Math.min(maxSpin, tp.spinVel + pullBurst);
-
-            // 押した瞬間の「グイッ！」という即時引き出し手応え
-            const instantM = Math.min((0.44 + Math.min(tp.rapidCombo, 6) * 0.06) * (isDouble ? 0.96 : 1.1), tp.totalMeters - tp.pulledMeters);
-            tp.pulledMeters += instantM;
-            tp.paperScroll += instantM * 210;
-            tp.rollAngle += instantM * (isDouble ? 2.6 : 3.1);
-            tp.flapVel += isDouble ? 6.6 : 8.6;
-            state.tension = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
-
-            state.velY += isDouble ? 62 : 74;
-            state.velScaleX += 1.0;
-            state.velScaleY -= 0.8;
-
-            // 1m到達カウントチェック
-            const wholeNow = Math.floor(tp.pulledMeters);
-            if (wholeNow > tp.countedWholeMeters) {
-              const diff = wholeNow - tp.countedWholeMeters;
-              tp.countedWholeMeters = wholeNow;
-              for (let k = 0; k < diff; k++) api.incrementAction();
-            }
-            api.pulseSubHUD();
-
-            const remainRatio = clamp(1 - tp.pulledMeters / tp.totalMeters, 0, 1);
-            SoundEngine.playTpRattle(clamp(tp.spinVel / 14, 0.5, 1.5), remainRatio, tp.ply);
-
-            // ポップアップ擬音
-            if (tp.popupCooldown <= 0) {
-              tp.popupCooldown = 0.42;
-              let pool = this.texts.pullWordsLow;
-              let col = "#0096c7";
-              if (state.tension >= 0.72 || tp.spinVel >= 24) {
-                pool = tp.totalMeters >= 120 ? this.texts.pullWordsHigh120 : this.texts.pullWordsHigh60;
-                col = "#ff0054";
-              } else if (state.tension >= 0.32 || tp.spinVel >= 14) {
-                pool = this.texts.pullWordsMid;
-                col = "#f77f00";
-              }
+            // ロールをわずかに揺らして反応を返す（m数は増やさない）
+            state.velY += 42;
+            state.velScaleX += 0.45;
+            state.velScaleY -= 0.4;
+            tp.flapVel += 4.2;
+            api.nudgeHint();
+            if (tp.guideCooldown <= 0) {
+              tp.guideCooldown = 0.55;
               api.addPopup(
-                pick(pool),
-                clamp(x + (Math.random() - 0.5) * 34, 82, api.viewW - 82),
-                clamp(y - 24, 180, api.viewH - 165),
-                col,
-                tp.spinVel >= 24 ? 32 : 27
+                "👇 下にスワイプで引き出そう！",
+                api.centerX,
+                clamp(y - 26, 200, api.viewH - 185),
+                "#0096c7",
+                20
               );
             }
+          },
 
-            // 使い切り！
-            if (tp.pulledMeters >= tp.totalMeters) {
-              api.triggerBurst();
-            }
+          onTap(x, y, state, api) {
+            // 通常時の単純タップでは引き出さず、ロールの軽い揺れ＋ガイド表示のみ行う
+            this.showSwipeGuide(x, y, state, api);
           },
 
           onHoldStart(x, y, state) {
             const tp = state.tp;
+            if (!tp) return;
+            const now = performance.now();
+            const startT = Math.max(now - 110, pointer.downTime || now - 16);
             tp.lastX = x;
             tp.lastY = y;
+            tp.lastDragAt = 0;
+            tp.hasDraggedDown = false;
+            tp.dragSamples = [{ y, t: startT }];
             tp.rattleTimer = 0;
           },
 
           onHoldMove(x, y, state, api) {
             const tp = state.tp;
+            if (!tp || !state.alive) return;
             const isDouble = tp.ply === "double";
+            const isLong = tp.totalMeters >= 120;
             const dy = y - tp.lastY;
             const dx = x - tp.lastX;
             tp.lastX = x;
             tp.lastY = y;
 
-            // 下へシュッとスワイプでも一気に加速！
-            const pullPx = dy > 0 ? dy : Math.hypot(dx, dy) * 0.25;
-            if (pullPx < 1.2) return;
+            const now = performance.now();
 
-            const speedMul = isDouble ? 0.94 : 1.16;
-            const maxSpin = isDouble ? 36 : 44;
-            const boost = Math.min(pullPx * 0.26 * speedMul, 11.5);
-            tp.spinVel = Math.min(maxSpin, tp.spinVel + boost);
-            tp.flapVel += Math.min(pullPx * (isDouble ? 0.12 : 0.16), 4.8);
+            // 上方向や横方向のみの動きでは引き出さない
+            if (dy <= 0) {
+              if (dy < -4) {
+                tp.dragSamples = [{ y, t: now }];
+              }
+              return;
+            }
+            if (dy < Math.abs(dx) * 0.6) {
+              return;
+            }
 
-            if (pullPx > 5 && Math.random() < 0.45) {
+            tp.hasDraggedDown = true;
+            tp.lastDragAt = now;
+            tp.dragSamples.push({ y, t: now });
+            while (tp.dragSamples.length > 10 || (tp.dragSamples.length > 2 && now - tp.dragSamples[0].t > 130)) {
+              tp.dragSamples.shift();
+            }
+
+            // 下方向へ動かした量に応じて直接引き出し＆ロール回転
+            const directMul = (isDouble ? 0.018 : 0.022) * (isLong ? 1.12 : 1.0);
+            const directM = Math.min(dy * directMul, tp.totalMeters - tp.pulledMeters);
+            if (directM > 0) {
+              tp.pulledMeters += directM;
+              tp.paperScroll += Math.max(dy * 1.35, directM * 210);
+              tp.rollAngle += directM * (isDouble ? 2.6 : 3.1);
+              tp.wavePhase += dy * (isDouble ? 0.018 : 0.028);
+              state.tension = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
+
+              const wholeNow = Math.floor(tp.pulledMeters);
+              if (wholeNow > tp.countedWholeMeters) {
+                const diff = wholeNow - tp.countedWholeMeters;
+                tp.countedWholeMeters = wholeNow;
+                for (let k = 0; k < diff; k++) api.incrementAction();
+                api.pulseSubHUD();
+              }
+            }
+
+            // ドラッグ中の軽い追従スピード＆上蓋の反応
+            const plyMul = isDouble ? 0.85 : 1.12;
+            const lenMul = isLong ? 1.16 : 1.0;
+            const dragSpinCap = (isDouble ? 18 : 24) * lenMul;
+            const dragBoost = Math.min(dy * 0.16 * plyMul * lenMul, 8.5);
+            tp.spinVel = Math.min(dragSpinCap, Math.max(tp.spinVel, dragBoost));
+            tp.flapVel += Math.min(dy * (isDouble ? 0.1 : 0.14), 4.2);
+
+            if (dy > 5 && Math.random() < 0.42) {
               api.addParticle({
                 kind: "confetti",
                 x: api.centerX + (Math.random() - 0.5) * api.baseRadius * 0.9,
@@ -7507,34 +7524,94 @@
                 maxLife: 0.48
               });
             }
+
+            // 使い切り！
+            if (tp.pulledMeters >= tp.totalMeters) {
+              api.triggerBurst();
+            }
           },
 
           onHoldUpdate(dt, state) {
             const tp = state.tp;
+            if (!tp) return;
+            // 長押しして指を止めたままの状態では自動引き出ししない（指ブレーキで即停止）
+            if (performance.now() - tp.lastDragAt > 45) {
+              tp.spinVel = Math.max(0, tp.spinVel - dt * (36 + tp.spinVel * 4.8));
+            }
+          },
+
+          onHoldEnd(state, isNormalRelease, api) {
+            const tp = state.tp;
+            if (!tp || !state.alive || !isNormalRelease) return;
+
+            if (!tp.hasDraggedDown) {
+              // 指を止めたまま長押しして離した場合も、タップ同様に軽い揺れ＋ガイド表示のみ
+              if (api) this.showSwipeGuide(tp.lastX || api.centerX, tp.lastY || api.centerY, state, api);
+              return;
+            }
+
+            const now = performance.now();
+            const samples = tp.dragSamples.filter((s) => now - s.t <= 140);
+            if (samples.length < 2) return;
+
+            const first = samples[0];
+            const last = samples[samples.length - 1];
+            const idleMs = now - last.t;
+            const dySpan = last.y - first.y;
+            const dtSec = Math.max(0.016, (last.t - first.t) / 1000);
+
+            // 指を止めてから離した場合は慣性を付けず、動かしながら離した下フリックのみ強い回転慣性を与える
+            if (idleMs > 115 || dySpan < 12) return;
+
+            const vy = dySpan / dtSec; // px/sec（下向き速度）
+            if (vy < 140) return;
+
             const isDouble = tp.ply === "double";
-            // 長押し中もひたすら爆速カラカラ出し続ける！（シングルは軽快）
-            const targetHoldSpeed = (isDouble ? 15.8 : 18.8) + state.tension * (isDouble ? 5.6 : 6.8);
-            if (tp.spinVel < targetHoldSpeed) {
-              tp.spinVel = Math.min(targetHoldSpeed, tp.spinVel + dt * (isDouble ? 28 : 35));
+            const isLong = tp.totalMeters >= 120;
+            const plyMul = isDouble ? 0.80 : 1.08;
+            const lenMul = isLong ? 1.18 : 1.0;
+            const maxSpin = (isDouble ? 38 : 48) * lenMul;
+
+            const rawFlick = Math.pow(clamp((vy - 110) / 1400, 0, 1.6), 0.92) * 35 * plyMul * lenMul;
+            tp.spinVel = Math.min(maxSpin, Math.max(tp.spinVel + rawFlick * 0.65, rawFlick));
+            tp.flapVel += clamp(rawFlick * (isDouble ? 0.34 : 0.44), 4, 15);
+            state.velY += clamp(rawFlick * 2.1, 24, 76);
+
+            if (rawFlick >= 6) {
+              const remainRatio = clamp(1 - tp.pulledMeters / tp.totalMeters, 0, 1);
+              SoundEngine.playTpRattle(clamp(tp.spinVel / 14, 0.5, 1.5), remainRatio, tp.ply);
+              if (api && tp.popupCooldown <= 0) {
+                tp.popupCooldown = 0.38;
+                let pool = this.texts.pullWordsLow;
+                let col = "#0096c7";
+                if (state.tension >= 0.72 || tp.spinVel >= 24) {
+                  pool = isLong ? this.texts.pullWordsHigh120 : this.texts.pullWordsHigh60;
+                  col = "#ff0054";
+                } else if (state.tension >= 0.32 || tp.spinVel >= 14) {
+                  pool = this.texts.pullWordsMid;
+                  col = "#f77f00";
+                }
+                api.addPopup(
+                  pick(pool),
+                  clamp((tp.lastX || api.centerX) + (Math.random() - 0.5) * 34, 82, api.viewW - 82),
+                  clamp((tp.lastY || api.centerY) - 24, 195, api.viewH - 165),
+                  col,
+                  tp.spinVel >= 24 ? 32 : 27
+                );
+              }
             }
-            tp.flapVel += (isDouble ? 4.4 : 5.6) * dt * 10;
           },
 
-          onHoldEnd() {},
-
-          onIdleUpdate(dt, state) {
-            // 引き出した分は戻らず、連打コンボのみ自然リセット
-            if (state.tp && performance.now() - state.tp.lastTapAt > 420) {
-              state.tp.rapidCombo = Math.max(0, state.tp.rapidCombo - dt * 6);
-            }
-          },
+          onIdleUpdate() {},
 
           onPostPhysics(dt, state, api) {
             const tp = state.tp;
             if (!tp) return;
             const isDouble = tp.ply === "double";
+            const isLong = tp.totalMeters >= 120;
 
             tp.popupCooldown = Math.max(0, tp.popupCooldown - dt);
+            tp.guideCooldown = Math.max(0, tp.guideCooldown - dt);
 
             // カッター蓋のパタパタバネ振動
             const fAcc = -240 * tp.flapBounce - 12 * tp.flapVel;
@@ -7585,8 +7662,11 @@
                 }
 
                 if (!state.isHolding) {
-                  const dragMul = isDouble ? 1.06 : 0.85;
-                  tp.spinVel = Math.max(0, tp.spinVel - dt * (9.0 + tp.spinVel * 0.9) * dragMul);
+                  // シングルは軽快に長く回り、ダブルはややしっとり重め、2倍巻き120mは慣性長め
+                  const c0 = isDouble ? 6.0 : 3.9;
+                  const c1 = isDouble ? 0.68 : 0.46;
+                  const inertiaFactor = isLong ? 0.86 : 1.0;
+                  tp.spinVel = Math.max(0, tp.spinVel - dt * (c0 + tp.spinVel * c1) * inertiaFactor);
                 }
 
                 // 使い切り！
@@ -8457,6 +8537,18 @@
         baseRadius = clamp(Math.min(viewW, viewH) * 0.255, 82, 144);
       }
 
+      let hintNudgeTimer = null;
+      function nudgeHintPill() {
+        hintPillEl.classList.remove("nudge");
+        void hintPillEl.offsetWidth;
+        hintPillEl.classList.add("nudge");
+        if (hintNudgeTimer !== null) clearTimeout(hintNudgeTimer);
+        hintNudgeTimer = setTimeout(() => {
+          hintPillEl.classList.remove("nudge");
+          hintNudgeTimer = null;
+        }, 460);
+      }
+
       /* =========================================================
        * 5. キャラ共通API＆アクション制御
        * ========================================================= */
@@ -8473,6 +8565,7 @@
             saveStats();
           },
           pulseSubHUD,
+          nudgeHint: nudgeHintPill,
           addPopup(text, x, y, color = "#ff2e4c", size = 34) {
             popups.push({
               text,
@@ -8730,7 +8823,7 @@
 
         const obj = getCurrentObject();
         if (wasHolding) {
-          obj.onHoldEnd(state, e.type !== "pointercancel");
+          obj.onHoldEnd(state, e.type !== "pointercancel", getApi());
         } else if (e.type === "pointerup" && elapsed < LONG_PRESS_MS + 45 && state.alive) {
           obj.onTap(upX, upY, state, getApi());
         }
@@ -8741,8 +8834,9 @@
       canvas.addEventListener("pointerup", handlePointerUpOrCancel, { passive: false });
       canvas.addEventListener("pointercancel", handlePointerUpOrCancel, { passive: false });
 
-      // iOS Safariのダブルタップズーム・長押しメニュー・ピンチ拡大を防止
+      // iOS Safariのダブルタップズーム・長押しメニュー・ピンチ拡大・下スワイプ更新(Pull-to-Refresh)を防止
       canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+      canvas.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
       document.addEventListener("contextmenu", (e) => e.preventDefault());
       document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
       document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
@@ -8857,9 +8951,10 @@
         gaugeWrapEl.classList.toggle("active", isActive);
         gaugeWrapEl.classList.toggle("danger", state.alive && pct >= 70);
 
+        const tpRolling = currentObjectId === "tp" && state.tp && state.tp.spinVel > 0.5;
         if (!state.alive) {
           gaugeLabelEl.textContent = hud.gaugeBurst;
-        } else if (state.isHolding) {
+        } else if (currentObjectId === "tp" ? tpRolling : state.isHolding) {
           const cries = obj.texts.holdCry;
           const idx = Math.min(cries.length - 1, Math.floor(state.tension * cries.length));
           gaugeLabelEl.textContent = `${obj.tabIcon} ${cries[idx]}`;
