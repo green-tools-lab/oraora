@@ -1817,79 +1817,6 @@
           }
         },
 
-        // 【トイレットペーパー】連打しすぎで紙が裂けかける警告音「ピキッ！ピリッ！」
-        playTpRipWarn(stress) {
-          if (!this.enabled || !this.noiseBuffer) return;
-          const ctx = this.ensureContext();
-          if (!ctx) return;
-          const now = ctx.currentTime;
-
-          const noise = ctx.createBufferSource();
-          noise.buffer = this.noiseBuffer;
-          const filter = ctx.createBiquadFilter();
-          filter.type = "bandpass";
-          filter.frequency.setValueAtTime(3200 + stress * 1800, now);
-          filter.Q.value = 3.2;
-
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.linearRampToValueAtTime(0.18 + stress * 0.18, now + 0.008);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          noise.start(now);
-          noise.stop(now + 0.075);
-        },
-
-        // 【トイレットペーパー】途中で真っ二つにちぎれる音「ビリィィィッ!! ブチッ!!」
-        playTpTear() {
-          if (!this.enabled) return;
-          const ctx = this.ensureContext();
-          if (!ctx) return;
-          const now = ctx.currentTime;
-
-          // 1. 鋭く紙が裂ける「ビリビリィィッ!!」2段ノイズ
-          if (this.noiseBuffer) {
-            [0, 0.055].forEach((offset, idx) => {
-              const t = now + offset;
-              const src = ctx.createBufferSource();
-              src.buffer = this.noiseBuffer;
-
-              const bp = ctx.createBiquadFilter();
-              bp.type = "bandpass";
-              bp.frequency.setValueAtTime(idx === 0 ? 3600 : 2400, t);
-              bp.frequency.exponentialRampToValueAtTime(idx === 0 ? 1500 : 900, t + 0.16);
-              bp.Q.value = 1.6;
-
-              const g = ctx.createGain();
-              g.gain.setValueAtTime(0.001, t);
-              g.gain.linearRampToValueAtTime(idx === 0 ? 0.72 : 0.58, t + 0.012);
-              g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
-
-              src.connect(bp);
-              bp.connect(g);
-              g.connect(ctx.destination);
-              src.start(t);
-              src.stop(t + 0.21);
-            });
-          }
-
-          // 2. ミシン目がブチッと切れるコミカルなスナップ音
-          const snap = ctx.createOscillator();
-          const sGain = ctx.createGain();
-          snap.type = "triangle";
-          snap.frequency.setValueAtTime(520, now);
-          snap.frequency.exponentialRampToValueAtTime(140, now + 0.09);
-          sGain.gain.setValueAtTime(0.45, now);
-          sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-          snap.connect(sGain);
-          sGain.connect(ctx.destination);
-          snap.start(now);
-          snap.stop(now + 0.11);
-        },
-
         // 【トイレットペーパー】最後の1枚が外れる「ビリッ!! カランコロン…」
         playTpEmpty() {
           if (!this.enabled) return;
@@ -7194,7 +7121,7 @@
 
         /* -------------------------------------------------------
          * キャラ7：ロング巻きトイレットペーパー（100m）！
-         *          連打でグイグイ引く／連打しすぎると途中でビリッとちぎれる！
+         *          連打でグイグイ引く（下にスワイプ・長押しでも爆速カラカラ！）
          * ------------------------------------------------------- */
         tp: {
           id: "tp",
@@ -7207,12 +7134,12 @@
           hud: {
             actionIcon: "🧻",
             actionLabel: "出したm",
-            burstIcon: "✂️",
-            burstLabel: "ちぎれ",
-            gaugeIdle: "⚠️ ちぎれ危険度（連打しすぎ注意！）",
-            gaugeBurst: "✂️ 途中でちぎれた!!",
-            hintAlive: "連打でグイグイ引く ／ 連打しすぎると途中でちぎれる！",
-            hintDead: "画面をタップで端っこをつまみ直して再開"
+            burstIcon: "🤎",
+            burstLabel: "空芯",
+            gaugeIdle: "🧻 1ロール消費ゲージ（100m）",
+            gaugeBurst: "🎉 100m完全制覇!!",
+            hintAlive: "連打でグイグイ引く ／ 下にスワイプ・長押しでも爆速カラカラ！",
+            hintDead: "画面をタップで新品100mロールを補充"
           },
           // 100m完走ごとに変わるロングロールのバリエーション
           colors: [
@@ -7226,31 +7153,23 @@
             springK: 220,
             damping: 11.2,
             holdDuration: 2.8,
-            coolDownRate: 0.42 // 連打を少し休めるとちぎれ危険度が落ち着く
+            coolDownRate: 0 // 出したペーパーは戻らない！
           },
           texts: {
             pullWordsLow:  ["カラカラ♪", "シュルッ！", "なが〜い♪", "グイッ！", "気持ちええ〜♪"],
-            pullWordsMid:  ["カラカラカラッ！", "いいペース！", "どんどん出る！", "紙の川や〜！"],
-            pullWordsWarn: ["ビリッ…ヤバい！", "連打はやっ!!", "ちぎれるぅ!!", "ちょっと落ち着け！", "ミシン目ピンチ!!"],
-            holdCry:       ["🧻 スルスル…", "🧻 順調やで♪", "⚠️ ちょっと引っ張りすぎ！", "🚨 ちぎれる寸前!!"],
-            tornOno: "ビリィィッ!!",
-            tornMessages: [
-              "「ちょ、連打しすぎやっちゅうねん！{M}mで途中でちぎれてもーたやん!!」",
-              "「あーあ、ビリッといったわ！力加減ってもんがあるやろ〜!!」",
-              "「ミシン目の仕事が優秀すぎるねん！連続{ST}mで強制終了やわ！」",
-              "「焦りすぎやて！もうちょっと優しく引いたって〜な！」",
-              "「うわっ、変なとこでちぎれた！端っこ迷子になってもーたやんか〜!!」",
-              "「イライラしすぎや！{M}m地点で紙がギブアップしたでホンマ！」"
-            ],
+            pullWordsMid:  ["カラカラカラッ!!", "止まらん!!", "どんどん出る！", "紙の川や〜！", "イタズラ最高!!"],
+            pullWordsHigh: ["爆速カラカラ!!", "床見えへん!!", "紙の海や〜!!", "もうすぐ芯や!!", "100mいけー!!"],
+            holdCry:       ["🧻 カラカラ…", "🧻 止まらへん!!", "⛰️ ペーパーの山!!", "🤎 もう芯が見える!!"],
             emptyOno: "100m完全制覇!!",
             emptyMessages: [
               "「うそやん！100mぜんぶ出し切ったん！？神業やわ!!」",
               "「100mの紙の山完成や!! もうトイレが雪山になってもーたわ!!」",
               "「ちょ、100m使い切るとか次の人どないすんねん!!」",
+              "「猫の気持ちがちょっとわかったわ…カラカラ最高やんか♪」",
+              "「これおかんに見つかったら絶対しばかれるやつやん!!」",
               "「見事な100m完走!! めっちゃスッキリしたやろ〜♪」"
             ],
-            resumeLabel: "タップで端っこをつまみ直して再開",
-            newRollLabel: "タップで新品100mロールを補充"
+            respawnLabel: "タップで新品100mロールを補充"
           },
 
           initExtra(state) {
@@ -7269,15 +7188,14 @@
               });
             }
             state.tp = {
-              totalMeters: 100,       // 長さアップ！たっぷり100mのロングロール
+              totalMeters: 100,       // たっぷり100mの超ロングロール
               pulledMeters: 0,
-              streakMeters: 0,        // ちぎれずに連続で出した長さ
               countedWholeMeters: 0,
               spinVel: 0,             // 回転放出速度 (m/s)
               paperScroll: 0,         // リボン上のミシン目スクロール量 (px)
               rollAngle: 0,
-              lastTapAt: 0,           // 前回タップ時刻（連打速度の判定用）
-              rapidCombo: 0,          // 高速連打の連続回数
+              lastTapAt: 0,           // 前回タップ時刻（連打ブースト用）
+              rapidCombo: 0,          // 連打コンボ数
               lastY: 0,
               lastX: 0,
               flapBounce: 0,
@@ -7286,13 +7204,6 @@
               popupCooldown: 0,
               wavePhase: 0,
               folds,
-              endReason: null,        // "torn"（途中ちぎれ） or "empty"（100m完走）
-              tornDropY: 0,           // ちぎれて落ちる下側ペーパーの位置
-              tornDropVy: 0,
-              tornDropRot: 0,
-              tornDropX: 0,
-              tornStubLen: 0,         // ロール側に残ったちぎれ端っこの長さ
-              tornJagSeed: 0,         // ギザギザ断面の形状シード
               emptySpin: 0,
               detachedY: 0,
               detachedVy: 0,
@@ -7301,35 +7212,8 @@
               overlayShown: false,
               overlayDelay: 0,
               pendingOno: "",
-              pendingMsg: "",
-              pendingCta: ""
+              pendingMsg: ""
             };
-          },
-
-          // 途中ちぎれからの復帰は「残りのロールから続きを再開」、100m完走時は新品ロールへ！
-          onCustomRespawn(state) {
-            const tp = state.tp;
-            if (!tp || tp.endReason !== "torn") {
-              return false; // 通常の新品ロール復活へ
-            }
-            state.alive = true;
-            state.tension = 0;
-            state.isHolding = false;
-            state.offsetX = 0;
-            state.offsetY = 0;
-            state.velX = 0;
-            state.velY = -70;
-            state.rot = 0;
-            state.velRot = 0;
-
-            tp.endReason = null;
-            tp.streakMeters = 0;
-            tp.rapidCombo = 0;
-            tp.lastTapAt = 0;
-            tp.spinVel = 2.8; // 端っこをつまみ直してスッと少し垂らす演出
-            tp.flapVel = 4.5;
-            tp.overlayShown = false;
-            return true;
           },
 
           getSubHudInfo(state) {
@@ -7337,16 +7221,13 @@
             const tp = state.tp;
             const remain = Math.max(0, tp.totalMeters - tp.pulledMeters);
             if (!state.alive) {
-              if (tp.endReason === "torn") {
-                return { text: `🧻 ${tp.pulledMeters.toFixed(1)}m ／ ${tp.totalMeters}m`, tag: "途中でちぎれた!!", level: "high" };
-              }
               return { text: "🤎 100.0m ／ 100m", tag: "完全制覇!!", level: "high" };
             }
             let level = "low";
             let tag = `残り ${remain.toFixed(1)}m`;
-            if (state.tension >= 0.72) { level = "high"; tag = "ちぎれそう!!"; }
-            else if (state.tension >= 0.45) { level = "mid"; tag = "連打はやい！"; }
-            else if (remain <= 15) { level = "mid"; tag = `あと ${remain.toFixed(1)}m!!`; }
+            if (remain <= 15) { level = "high"; tag = `あと ${remain.toFixed(1)}m!!`; }
+            else if (tp.spinVel >= 16) { level = "mid"; tag = "爆速カラカラ!!"; }
+            else if (remain <= 50) { level = "mid"; tag = `残り ${remain.toFixed(1)}m`; }
             return { text: `🧻 ${tp.pulledMeters.toFixed(1)}m ／ ${tp.totalMeters}m`, tag, level };
           },
 
@@ -7358,34 +7239,23 @@
             const gapMs = tp.lastTapAt > 0 ? (now - tp.lastTapAt) : 999;
             tp.lastTapAt = now;
 
-            // 連打の速さを判定（速く連打するほどちぎれ負荷が急上昇！）
-            let stressAdd = 0.11;
-            if (gapMs < 155) {
-              tp.rapidCombo = Math.min(12, tp.rapidCombo + 2);
-              stressAdd = 0.25 + tp.rapidCombo * 0.014;
-            } else if (gapMs < 240) {
-              tp.rapidCombo = Math.min(10, tp.rapidCombo + 1);
-              stressAdd = 0.19 + tp.rapidCombo * 0.01;
-            } else if (gapMs < 360) {
-              tp.rapidCombo = Math.max(0, tp.rapidCombo - 1);
-              stressAdd = 0.13;
+            // 連打するほどコンボが伸びて気持ちよくグングン加速！
+            if (gapMs < 260) {
+              tp.rapidCombo = Math.min(12, tp.rapidCombo + 1);
             } else {
               tp.rapidCombo = 0;
-              stressAdd = 0.08;
             }
 
-            state.tension = clamp(state.tension + stressAdd, 0, 1);
+            const pullBurst = 11.5 + Math.min(tp.rapidCombo, 8) * 1.6;
+            tp.spinVel = Math.min(38, tp.spinVel + pullBurst);
 
-            // 連打1回ごとにグイッとペーパーを引き出す！
-            const pullBurst = 11.5 + Math.min(tp.rapidCombo, 6) * 1.4;
-            tp.spinVel = Math.min(34, tp.spinVel + pullBurst);
             // 押した瞬間の「グイッ！」という即時引き出し手応え
-            const instantM = Math.min(0.45, tp.totalMeters - tp.pulledMeters);
+            const instantM = Math.min(0.45 + Math.min(tp.rapidCombo, 6) * 0.06, tp.totalMeters - tp.pulledMeters);
             tp.pulledMeters += instantM;
-            tp.streakMeters += instantM;
             tp.paperScroll += instantM * 210;
             tp.rollAngle += instantM * 2.8;
             tp.flapVel += 7.5;
+            state.tension = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
 
             state.velY += 68;
             state.velScaleX += 1.0;
@@ -7403,36 +7273,15 @@
             const remainRatio = clamp(1 - tp.pulledMeters / tp.totalMeters, 0, 1);
             SoundEngine.playTpRattle(clamp(tp.spinVel / 14, 0.5, 1.5), remainRatio);
 
-            // 危険域に入ったら紙が裂けかける警告音＆火花！
-            if (state.tension >= 0.58 && state.tension < 1) {
-              SoundEngine.playTpRipWarn(state.tension);
-              state.screenShake = Math.max(state.screenShake, 3 + state.tension * 5);
-              for (let i = 0; i < 4; i++) {
-                api.addParticle({
-                  kind: "spark",
-                  x: api.centerX + (Math.random() - 0.5) * api.baseRadius * 0.9,
-                  y: api.centerY + (Math.random() - 0.5) * 40,
-                  vx: (Math.random() - 0.5) * 160,
-                  vy: (Math.random() - 0.5) * 120,
-                  size: 5 + Math.random() * 5,
-                  rot: Math.random() * Math.PI,
-                  vRot: (Math.random() - 0.5) * 12,
-                  color: pick(["#ff2e4c", "#ffbe0b", "#ffffff"]),
-                  gravity: 180,
-                  maxLife: 0.25
-                });
-              }
-            }
-
             // ポップアップ擬音
-            if (tp.popupCooldown <= 0 || state.tension >= 0.72) {
-              tp.popupCooldown = state.tension >= 0.72 ? 0.28 : 0.42;
+            if (tp.popupCooldown <= 0) {
+              tp.popupCooldown = 0.42;
               let pool = this.texts.pullWordsLow;
               let col = "#0096c7";
-              if (state.tension >= 0.62) {
-                pool = this.texts.pullWordsWarn;
+              if (state.tension >= 0.72 || tp.spinVel >= 24) {
+                pool = this.texts.pullWordsHigh;
                 col = "#ff0054";
-              } else if (tp.spinVel >= 14) {
+              } else if (state.tension >= 0.32 || tp.spinVel >= 14) {
                 pool = this.texts.pullWordsMid;
                 col = "#f77f00";
               }
@@ -7441,16 +7290,12 @@
                 clamp(x + (Math.random() - 0.5) * 34, 82, api.viewW - 82),
                 clamp(y - 24, 140, api.viewH - 165),
                 col,
-                state.tension >= 0.62 ? 32 : 27
+                tp.spinVel >= 24 ? 32 : 27
               );
             }
 
-            // 100m使い切り優先 → まだ残っていて負荷100%なら途中でちぎれる！
+            // 100m使い切り！
             if (tp.pulledMeters >= tp.totalMeters) {
-              tp.endReason = "empty";
-              api.triggerBurst();
-            } else if (state.tension >= 1) {
-              tp.endReason = "torn";
               api.triggerBurst();
             }
           },
@@ -7469,42 +7314,45 @@
             tp.lastX = x;
             tp.lastY = y;
 
-            // 下へグッと勢いよくスワイプでも引ける（乱暴に引きすぎるとちぎれ危険度も少し上がる）
-            const pullPx = dy > 0 ? dy : Math.hypot(dx, dy) * 0.2;
+            // 下へシュッとスワイプでも一気に加速！
+            const pullPx = dy > 0 ? dy : Math.hypot(dx, dy) * 0.25;
             if (pullPx < 1.2) return;
 
-            const boost = Math.min(pullPx * 0.24, 9.5);
-            tp.spinVel = Math.min(30, tp.spinVel + boost);
+            const boost = Math.min(pullPx * 0.26, 10.5);
+            tp.spinVel = Math.min(38, tp.spinVel + boost);
             tp.flapVel += Math.min(pullPx * 0.14, 4.5);
 
-            if (pullPx > 14) {
-              state.tension = clamp(state.tension + (pullPx - 14) * 0.0085, 0, 1);
-              if (state.tension >= 1 && tp.pulledMeters < tp.totalMeters) {
-                tp.endReason = "torn";
-                api.triggerBurst();
-              }
+            if (pullPx > 5 && Math.random() < 0.45) {
+              api.addParticle({
+                kind: "confetti",
+                x: api.centerX + (Math.random() - 0.5) * api.baseRadius * 0.9,
+                y: api.centerY - api.baseRadius * 0.05 + Math.random() * 40,
+                vx: (Math.random() - 0.5) * 90,
+                vy: 140 + Math.random() * 160,
+                size: 6 + Math.random() * 6,
+                rot: Math.random() * Math.PI,
+                vRot: (Math.random() - 0.5) * 14,
+                color: state.palette.paper,
+                gravity: 260,
+                maxLife: 0.48
+              });
             }
           },
 
           onHoldUpdate(dt, state) {
             const tp = state.tp;
-            // 長押し中はちぎれない安全ペースでスルスル出し続ける
-            const targetHoldSpeed = 9.5;
+            // 長押し中もひたすら爆速カラカラ出し続ける！
+            const targetHoldSpeed = 16.5 + state.tension * 6.0;
             if (tp.spinVel < targetHoldSpeed) {
-              tp.spinVel = Math.min(targetHoldSpeed, tp.spinVel + dt * 22);
+              tp.spinVel = Math.min(targetHoldSpeed, tp.spinVel + dt * 30);
             }
-            tp.flapVel += 4 * dt * 10;
-            // 長押し中は急激な連打負荷は少しずつ落ち着く
-            state.tension = Math.max(0, state.tension - dt * 0.22);
+            tp.flapVel += 5 * dt * 10;
           },
 
           onHoldEnd() {},
 
           onIdleUpdate(dt, state) {
-            // 連打を休めるとちぎれ危険度が自然に下がる
-            if (state.tension > 0) {
-              state.tension = Math.max(0, state.tension - dt * this.physics.coolDownRate);
-            }
+            // 引き出した分は戻らず、連打コンボのみ自然リセット
             if (state.tp && performance.now() - state.tp.lastTapAt > 420) {
               state.tp.rapidCombo = Math.max(0, state.tp.rapidCombo - dt * 6);
             }
@@ -7525,10 +7373,10 @@
               if (tp.spinVel > 0.05) {
                 const dm = tp.spinVel * dt;
                 tp.pulledMeters = Math.min(tp.totalMeters, tp.pulledMeters + dm);
-                tp.streakMeters += dm;
                 tp.paperScroll += dm * 210;
                 tp.rollAngle += dm * 2.8;
                 tp.wavePhase += dt * (7.5 + tp.spinVel * 0.9);
+                state.tension = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
 
                 const wholeNow = Math.floor(tp.pulledMeters);
                 if (wholeNow > tp.countedWholeMeters) {
@@ -7544,7 +7392,7 @@
                   const remainRatio = clamp(1 - tp.pulledMeters / tp.totalMeters, 0, 1);
                   const spRatio = clamp(tp.spinVel / 14, 0.15, 1.5);
                   SoundEngine.playTpRattle(spRatio, remainRatio);
-                  tp.rattleTimer = lerp(0.14, 0.048, clamp(tp.spinVel / 22, 0, 1));
+                  tp.rattleTimer = lerp(0.14, 0.045, clamp(tp.spinVel / 24, 0, 1));
                   tp.flapVel += 2.6 + spRatio * 3.2;
 
                   if (tp.spinVel > 13) {
@@ -7565,48 +7413,33 @@
                 }
 
                 if (!state.isHolding) {
-                  tp.spinVel = Math.max(0, tp.spinVel - dt * (9.5 + tp.spinVel * 0.95));
+                  tp.spinVel = Math.max(0, tp.spinVel - dt * (9.0 + tp.spinVel * 0.9));
                 }
 
                 // 100m使い切り！
                 if (tp.pulledMeters >= tp.totalMeters) {
-                  tp.endReason = "empty";
                   api.triggerBurst();
                 }
               }
             } else {
+              // 100m完走：茶色い芯の空回り＆最後の1枚落下
+              tp.emptySpin = Math.max(0, tp.emptySpin - dt * 5.2);
+              tp.rollAngle += tp.emptySpin * dt;
               tp.wavePhase += dt * 4.5;
 
-              if (tp.endReason === "torn") {
-                // ちぎれた下側の長い紙帯がヒラヒラ崩れ落ちる
-                const floorY = api.viewH - 80;
-                if (tp.tornDropY < floorY) {
-                  tp.tornDropVy = Math.min(520, tp.tornDropVy + 780 * dt);
-                  tp.tornDropY += tp.tornDropVy * dt;
-                  tp.tornDropX += Math.sin(tp.wavePhase * 2.1) * 55 * dt;
-                  tp.tornDropRot += Math.cos(tp.wavePhase * 1.4) * 1.4 * dt;
-                }
-                // ロールも少し空回りして止まる
-                tp.emptySpin = Math.max(0, tp.emptySpin - dt * 10);
-                tp.paperScroll += tp.emptySpin * 6 * dt;
-              } else {
-                // 100m完走：茶色い芯の空回り＆最後の1枚落下
-                tp.emptySpin = Math.max(0, tp.emptySpin - dt * 5.2);
-                tp.rollAngle += tp.emptySpin * dt;
-                const pileTopY = api.viewH - 130;
-                if (tp.detachedY < pileTopY) {
-                  tp.detachedVy = Math.min(260, tp.detachedVy + 340 * dt);
-                  tp.detachedY += tp.detachedVy * dt;
-                  tp.detachedX += Math.sin(tp.wavePhase * 1.5) * 45 * dt;
-                  tp.detachedRot += Math.cos(tp.wavePhase) * 2.2 * dt;
-                }
+              const pileTopY = api.viewH - 130;
+              if (tp.detachedY < pileTopY) {
+                tp.detachedVy = Math.min(260, tp.detachedVy + 340 * dt);
+                tp.detachedY += tp.detachedVy * dt;
+                tp.detachedX += Math.sin(tp.wavePhase * 1.5) * 45 * dt;
+                tp.detachedRot += Math.cos(tp.wavePhase) * 2.2 * dt;
               }
 
               if (!tp.overlayShown) {
                 tp.overlayDelay -= dt;
                 if (tp.overlayDelay <= 0) {
                   tp.overlayShown = true;
-                  api.showBurstOverlay(tp.pendingOno, tp.pendingMsg, tp.pendingCta);
+                  api.showBurstOverlay(tp.pendingOno, tp.pendingMsg, this.texts.respawnLabel);
                 }
               }
             }
@@ -7615,108 +7448,55 @@
           onBurst(state, api) {
             const tp = state.tp;
             state.alive = false;
+            state.tension = 1;
             tp.spinVel = 0;
-            tp.overlayShown = false;
+            tp.pulledMeters = tp.totalMeters;
+            if (tp.countedWholeMeters < tp.totalMeters) {
+              const rem = tp.totalMeters - tp.countedWholeMeters;
+              tp.countedWholeMeters = tp.totalMeters;
+              for (let k = 0; k < rem; k++) api.incrementAction();
+            }
 
             const rollY = Math.max(176, api.centerY - api.baseRadius * 0.82);
 
-            if (tp.endReason === "torn") {
-              /* === 連打しすぎで途中ちぎれ!! === */
-              state.tension = 1;
-              tp.emptySpin = 7;
-              tp.flapVel = 10;
-              tp.tornStubLen = 42 + Math.random() * 24;
-              tp.tornJagSeed = Math.random() * 10;
-              tp.tornDropX = api.centerX;
-              tp.tornDropY = api.centerY - api.baseRadius * 0.02;
-              tp.tornDropVy = 90;
-              tp.tornDropRot = (Math.random() - 0.5) * 0.25;
+            tp.emptySpin = 18;
+            tp.flapVel = 14;
+            tp.detachedX = api.centerX;
+            tp.detachedY = rollY + 40;
+            tp.detachedVy = 45;
+            tp.detachedRot = 0;
 
-              state.velY = -120;
-              state.screenShake = 14;
-              tp.overlayDelay = 0.56;
-              state.respawnReadyAt = performance.now() + 780;
+            state.velY = -120;
+            state.screenShake = 12;
+            tp.overlayShown = false;
+            tp.overlayDelay = 0.68;
+            state.respawnReadyAt = performance.now() + 920;
 
-              SoundEngine.playTpTear();
-              api.pulseSubHUD();
+            SoundEngine.playTpEmpty();
+            api.pulseSubHUD();
 
-              const tearY = api.centerY - api.baseRadius * 0.04;
-              api.addShockwave(api.centerX, tearY, 12, api.baseRadius * 1.25, 0.3, "#ff2e4c");
-
-              // ちぎれたミシン目から紙片がバサッと舞い散る！
-              for (let i = 0; i < 24; i++) {
-                const ang = Math.random() * Math.PI * 2;
-                const spd = 110 + Math.random() * 260;
-                api.addParticle({
-                  kind: i % 5 === 0 ? "spark" : "confetti",
-                  x: api.centerX + (Math.random() - 0.5) * api.baseRadius * 1.0,
-                  y: tearY + (Math.random() - 0.5) * 16,
-                  vx: Math.cos(ang) * spd,
-                  vy: Math.sin(ang) * spd - 60,
-                  size: 6 + Math.random() * 8,
-                  rot: Math.random() * Math.PI,
-                  vRot: (Math.random() - 0.5) * 16,
-                  color: i % 5 === 0 ? "#ff2e4c" : (i % 2 === 0 ? state.palette.paper : state.palette.emboss),
-                  gravity: 340,
-                  maxLife: 0.65 + Math.random() * 0.38
-                });
-              }
-
-              api.addPopup("ビリィィッ!!", api.centerX, tearY - 24, "#ff2e4c", 38);
-              tp.pendingOno = this.texts.tornOno;
-              tp.pendingMsg = pick(this.texts.tornMessages)
-                .replace("{M}", tp.pulledMeters.toFixed(1))
-                .replace("{ST}", tp.streakMeters.toFixed(1));
-              tp.pendingCta = this.texts.resumeLabel;
-            } else {
-              /* === 100m完全制覇（芯だけ）!! === */
-              state.tension = 1;
-              tp.pulledMeters = tp.totalMeters;
-              if (tp.countedWholeMeters < tp.totalMeters) {
-                const rem = tp.totalMeters - tp.countedWholeMeters;
-                tp.countedWholeMeters = tp.totalMeters;
-                for (let k = 0; k < rem; k++) api.incrementAction();
-              }
-
-              tp.emptySpin = 18;
-              tp.flapVel = 14;
-              tp.detachedX = api.centerX;
-              tp.detachedY = rollY + 40;
-              tp.detachedVy = 45;
-              tp.detachedRot = 0;
-
-              state.velY = -120;
-              state.screenShake = 12;
-              tp.overlayDelay = 0.68;
-              state.respawnReadyAt = performance.now() + 920;
-
-              SoundEngine.playTpEmpty();
-              api.pulseSubHUD();
-
-              api.addShockwave(api.centerX, rollY, 16, api.baseRadius * 1.65, 0.38, state.palette.accent);
-              for (let i = 0; i < 36; i++) {
-                const ang = Math.random() * Math.PI * 2;
-                const spd = 130 + Math.random() * 320;
-                api.addParticle({
-                  kind: i % 3 === 0 ? "star" : "confetti",
-                  x: api.centerX + (Math.random() - 0.5) * 60,
-                  y: rollY + (Math.random() - 0.5) * 26,
-                  vx: Math.cos(ang) * spd,
-                  vy: Math.sin(ang) * spd - 80,
-                  size: 7 + Math.random() * 9,
-                  rot: Math.random() * Math.PI,
-                  vRot: (Math.random() - 0.5) * 14,
-                  color: i % 3 === 0 ? "#ffd166" : (i % 2 === 0 ? state.palette.paper : state.palette.emboss),
-                  gravity: 340,
-                  maxLife: 0.78 + Math.random() * 0.45
-                });
-              }
-
-              api.addPopup("100m完走!!🎉", api.centerX, rollY - 18, "#ff2e4c", 36);
-              tp.pendingOno = this.texts.emptyOno;
-              tp.pendingMsg = pick(this.texts.emptyMessages);
-              tp.pendingCta = this.texts.newRollLabel;
+            api.addShockwave(api.centerX, rollY, 16, api.baseRadius * 1.65, 0.38, state.palette.accent);
+            for (let i = 0; i < 36; i++) {
+              const ang = Math.random() * Math.PI * 2;
+              const spd = 130 + Math.random() * 320;
+              api.addParticle({
+                kind: i % 3 === 0 ? "star" : "confetti",
+                x: api.centerX + (Math.random() - 0.5) * 60,
+                y: rollY + (Math.random() - 0.5) * 26,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 80,
+                size: 7 + Math.random() * 9,
+                rot: Math.random() * Math.PI,
+                vRot: (Math.random() - 0.5) * 14,
+                color: i % 3 === 0 ? "#ffd166" : (i % 2 === 0 ? state.palette.paper : state.palette.emboss),
+                gravity: 340,
+                maxLife: 0.78 + Math.random() * 0.45
+              });
             }
+
+            api.addPopup("100m完走!!🎉", api.centerX, rollY - 18, "#ff2e4c", 36);
+            tp.pendingOno = this.texts.emptyOno;
+            tp.pendingMsg = pick(this.texts.emptyMessages);
           },
 
           drawEmbossMotif(ctx, pattern, x, y, r, color) {
@@ -7765,9 +7545,6 @@
             const pal = state.palette;
             const progress = clamp(tp.pulledMeters / tp.totalMeters, 0, 1);
             const remain = 1 - progress;
-            const stress = state.alive ? state.tension : 0;
-            const isTorn = !state.alive && tp.endReason === "torn";
-            const isEmpty = !state.alive && tp.endReason === "empty";
             const outline = "#2b2d42";
 
             // 垂れ下がる紙を長くたっぷり見せるため、ロールを上寄りに配置！
@@ -7776,7 +7553,7 @@
             const rollW = clamp(baseR * 1.48, 134, 204);
             const coreR = clamp(baseR * 0.22, 20, 31);
             const fullR = clamp(baseR * 0.66, 58, 88);
-            const curR = isEmpty ? coreR : lerp(coreR + 5, fullR, Math.pow(remain, 0.78));
+            const curR = state.alive ? lerp(coreR + 5, fullR, Math.pow(remain, 0.78)) : coreR;
 
             /* === 1. ホルダーの背面ベースプレート＆左右アーム === */
             ctx.save();
@@ -7806,7 +7583,7 @@
             });
             ctx.restore();
 
-            /* === 2. 長〜く垂れ下がるトイレットペーパーの帯（またはちぎれた断面） === */
+            /* === 2. 長〜く垂れ下がるトイレットペーパーの帯 === */
             const pileBaseY = viewH - 62;
             const pileMaxRise = Math.min(viewH * 0.34, 240);
             const curPileTopY = pileBaseY - progress * pileMaxRise;
@@ -7820,22 +7597,16 @@
                 ? minLongHang
                 : Math.max(minLongHang, curPileTopY + 54);
 
-              // ちぎれ危険度が高いほどピンッと緊張して震える
-              const jitterX = stress > 0.55 ? (Math.random() - 0.5) * (stress - 0.55) * 14 : 0;
               const segs = 20;
-              const swayAmp = stress > 0.65
-                ? 2.2
-                : (4 + Math.min(tp.spinVel, 22) * 1.05);
+              const swayAmp = 4 + Math.min(tp.spinVel, 24) * 1.05;
 
               const leftPts = [];
               const rightPts = [];
               for (let i = 0; i <= segs; i++) {
                 const t = i / segs;
                 const sy = lerp(startY, hangBottomY, t);
-                const sway = Math.sin(t * 5.2 - tp.wavePhase * 1.6) * swayAmp * t + jitterX * Math.sin(t * Math.PI);
-                // ちぎれ危険度が高いときは中央付近が少し細く引っ張られる！
-                const pinch = stress > 0.45 ? Math.exp(-Math.pow((t - 0.44) / 0.14, 2)) * (stress - 0.45) * 0.18 : 0;
-                const widthWave = (1 - pinch) + Math.sin(t * 3.1 - tp.wavePhase) * 0.025 * t;
+                const sway = Math.sin(t * 5.2 - tp.wavePhase * 1.6) * swayAmp * t;
+                const widthWave = 1 + Math.sin(t * 3.1 - tp.wavePhase) * 0.025 * t;
                 leftPts.push({ x: rollCx - stripW * 0.5 * widthWave + sway, y: sy });
                 rightPts.push({ x: rollCx + stripW * 0.5 * widthWave + sway, y: sy });
               }
@@ -7865,7 +7636,7 @@
               ctx.setLineDash([5, 6]);
               for (let py = startY - sheetH + scrollMod; py <= hangBottomY + sheetH; py += sheetH) {
                 const t = clamp((py - startY) / Math.max(1, hangBottomY - startY), 0, 1);
-                const sway = Math.sin(t * 5.2 - tp.wavePhase * 1.6) * swayAmp * t + jitterX * Math.sin(t * Math.PI);
+                const sway = Math.sin(t * 5.2 - tp.wavePhase * 1.6) * swayAmp * t;
                 ctx.beginPath();
                 ctx.moveTo(rollCx - stripW * 0.55 + sway, py);
                 ctx.lineTo(rollCx + stripW * 0.55 + sway, py);
@@ -7884,102 +7655,6 @@
               ctx.lineWidth = 3.2;
               ctx.strokeStyle = outline;
               ctx.stroke();
-
-              // ちぎれ危険度 50% 以上：途中にギザギザの裂け目（ビリビリ亀裂）が出現!!
-              if (stress >= 0.5) {
-                const ripAmt = clamp((stress - 0.5) / 0.5, 0, 1);
-                const ripY = lerp(startY, hangBottomY, 0.44);
-                const leftRipW = stripW * (0.12 + ripAmt * 0.34);
-                const rightRipW = stripW * (0.08 + ripAmt * 0.26);
-
-                ctx.save();
-                // 左側から食い込むギザギザ裂け目
-                ctx.beginPath();
-                ctx.moveTo(rollCx - stripW * 0.52 + jitterX, ripY - 7);
-                ctx.lineTo(rollCx - stripW * 0.5 + leftRipW * 0.55 + jitterX, ripY - 2);
-                ctx.lineTo(rollCx - stripW * 0.5 + leftRipW + jitterX, ripY + 1);
-                ctx.lineTo(rollCx - stripW * 0.5 + leftRipW * 0.45 + jitterX, ripY + 6);
-                ctx.lineTo(rollCx - stripW * 0.52 + jitterX, ripY + 9);
-                ctx.closePath();
-                ctx.fillStyle = "#d6eeec";
-                ctx.fill();
-                ctx.strokeStyle = "#ff2e4c";
-                ctx.lineWidth = 2.6;
-                ctx.stroke();
-
-                // 右側からも食い込む裂け目
-                if (ripAmt > 0.3) {
-                  ctx.beginPath();
-                  ctx.moveTo(rollCx + stripW * 0.52 + jitterX, ripY - 6);
-                  ctx.lineTo(rollCx + stripW * 0.5 - rightRipW + jitterX, ripY + 1);
-                  ctx.lineTo(rollCx + stripW * 0.52 + jitterX, ripY + 7);
-                  ctx.closePath();
-                  ctx.fillStyle = "#d6eeec";
-                  ctx.fill();
-                  ctx.stroke();
-                }
-                ctx.restore();
-              }
-
-              ctx.restore();
-            } else if (isTorn) {
-              /* --- 途中でちぎれた後：ロール側に残るギザギザ短い端っこ --- */
-              const stubBottomY = startY + tp.tornStubLen;
-              const swayStub = Math.sin(time * 5.2) * 5;
-              ctx.save();
-              ctx.beginPath();
-              ctx.moveTo(rollCx - stripW * 0.5, startY);
-              ctx.lineTo(rollCx - stripW * 0.5 + swayStub, stubBottomY);
-              const teeth = 9;
-              for (let i = 1; i < teeth; i++) {
-                const tx = lerp(rollCx - stripW * 0.5 + swayStub, rollCx + stripW * 0.5 + swayStub, i / teeth);
-                const jag = ((i % 2 === 0 ? 1 : -1) * 10) + Math.sin(i * 2.3 + tp.tornJagSeed) * 4;
-                ctx.lineTo(tx, stubBottomY + jag);
-              }
-              ctx.lineTo(rollCx + stripW * 0.5 + swayStub, stubBottomY);
-              ctx.lineTo(rollCx + stripW * 0.5, startY);
-              ctx.closePath();
-              ctx.fillStyle = pal.paper;
-              ctx.fill();
-              ctx.lineWidth = 3.2;
-              ctx.strokeStyle = outline;
-              ctx.stroke();
-              ctx.restore();
-
-              /* --- 途中でちぎれて落下する下側の長いペーパー帯！ --- */
-              ctx.save();
-              ctx.translate(tp.tornDropX, tp.tornDropY);
-              ctx.rotate(tp.tornDropRot);
-              const dropH = 145;
-              ctx.beginPath();
-              ctx.moveTo(-stripW * 0.48, -dropH * 0.5);
-              for (let i = 1; i < teeth; i++) {
-                const tx = lerp(-stripW * 0.48, stripW * 0.48, i / teeth);
-                const jag = ((i % 2 === 0 ? 1 : -1) * 9) + Math.sin(i * 2.3 + tp.tornJagSeed) * 4;
-                ctx.lineTo(tx, -dropH * 0.5 + jag);
-              }
-              ctx.lineTo(stripW * 0.48, -dropH * 0.5);
-              ctx.quadraticCurveTo(stripW * 0.54, 0, stripW * 0.44, dropH * 0.5);
-              ctx.lineTo(-stripW * 0.44, dropH * 0.5);
-              ctx.quadraticCurveTo(-stripW * 0.38, 0, -stripW * 0.48, -dropH * 0.5);
-              ctx.closePath();
-              ctx.fillStyle = pal.paper;
-              ctx.fill();
-              ctx.lineWidth = 3;
-              ctx.strokeStyle = outline;
-              ctx.stroke();
-
-              // 落下帯のミシン目＆エンボス
-              ctx.strokeStyle = "rgba(43, 45, 66, 0.28)";
-              ctx.lineWidth = 2;
-              ctx.setLineDash([5, 6]);
-              ctx.beginPath();
-              ctx.moveTo(-stripW * 0.44, 0);
-              ctx.lineTo(stripW * 0.44, 0);
-              ctx.stroke();
-              ctx.setLineDash([]);
-              this.drawEmbossMotif(ctx, pal.pattern, -stripW * 0.2, -dropH * 0.22, 8, pal.emboss);
-              this.drawEmbossMotif(ctx, pal.pattern, stripW * 0.2, dropH * 0.24, 8, pal.emboss);
               ctx.restore();
             }
 
@@ -7987,7 +7662,7 @@
             ctx.save();
             ctx.translate(rollCx, rollCy);
 
-            if (!isEmpty) {
+            if (state.alive) {
               drawRoundedRect(ctx, -rollW * 0.5, -curR, rollW, curR * 2, Math.min(18, curR * 0.5));
               const rollGrad = ctx.createLinearGradient(0, -curR, 0, curR);
               rollGrad.addColorStop(0, pal.shade);
@@ -8041,11 +7716,11 @@
               ctx.stroke();
 
               // 高速回転中のスピードアーク線
-              if (state.alive && tp.spinVel > 7) {
+              if (tp.spinVel > 7) {
                 const aAlpha = clamp((tp.spinVel - 7) / 14, 0, 0.85);
                 ctx.save();
                 ctx.globalAlpha = aAlpha;
-                ctx.strokeStyle = stress >= 0.65 ? "#ff2e4c" : pal.accent;
+                ctx.strokeStyle = pal.accent;
                 ctx.lineWidth = 3.5;
                 ctx.lineCap = "round";
                 [-1, 1].forEach((side) => {
@@ -8138,34 +7813,13 @@
             ctx.lineWidth = 2.2;
             ctx.stroke();
 
-            // カバー上の表情（連打でちぎれそう・ちぎれたショック・通常）
+            // カバー上の表情（通常・爆速カラカラ興奮・100m完走ニコニコ）
             const fEyeX = 22;
             const fEyeY = 10;
             ctx.strokeStyle = outline;
             ctx.fillStyle = outline;
             ctx.lineCap = "round";
-            if (isTorn) {
-              // 途中でちぎれたショック顔（◎ ◎ ＋ ギザギザ口）
-              ctx.lineWidth = 2.6;
-              [-fEyeX, fEyeX].forEach((x) => {
-                ctx.beginPath();
-                ctx.arc(x, fEyeY, 6.5, 0, Math.PI * 2);
-                ctx.fillStyle = "#ffffff";
-                ctx.fill();
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.arc(x, fEyeY, 2.3, 0, Math.PI * 2);
-                ctx.fillStyle = outline;
-                ctx.fill();
-              });
-              ctx.beginPath();
-              ctx.moveTo(-10, fEyeY + 11);
-              ctx.lineTo(-5, fEyeY + 7);
-              ctx.lineTo(0, fEyeY + 11);
-              ctx.lineTo(5, fEyeY + 7);
-              ctx.lineTo(10, fEyeY + 11);
-              ctx.stroke();
-            } else if (isEmpty) {
+            if (!state.alive) {
               // 100m完走：ニコニコやり切った顔（^ ^）
               ctx.lineWidth = 3;
               [-fEyeX, fEyeX].forEach((x) => {
@@ -8176,8 +7830,8 @@
               ctx.beginPath();
               ctx.arc(0, fEyeY + 5, 7, 0.15 * Math.PI, 0.85 * Math.PI);
               ctx.stroke();
-            } else if (stress >= 0.55) {
-              // ちぎれそう焦り顔：「＞ ＜」＋冷や汗！
+            } else if (tp.spinVel > 10) {
+              // 爆速カラカラ中：「＞ ＜」＋叫び口！
               ctx.lineWidth = 3.2;
               ctx.beginPath();
               ctx.moveTo(-fEyeX - 6, fEyeY - 5);
@@ -8207,7 +7861,7 @@
             ctx.restore();
 
             /* === 5. 100m完走時：最後の1枚がヒラヒラ舞い落ちる === */
-            if (isEmpty) {
+            if (!state.alive) {
               ctx.save();
               ctx.translate(tp.detachedX, tp.detachedY);
               ctx.rotate(tp.detachedRot);
@@ -8572,16 +8226,6 @@
 
       function respawnObject(playSound = true, keepFirstColor = false) {
         const obj = getCurrentObject();
-        // 途中ちぎれからの復帰など、キャラ固有の再開処理がある場合はそちらを優先
-        if (!keepFirstColor && obj.onCustomRespawn && obj.onCustomRespawn(state)) {
-          stopSpeechTyping();
-          burstOverlayEl.classList.remove("visible", "pos-bottom", "speech-mode");
-          dangerVignetteEl.style.opacity = "0";
-          hintPillEl.textContent = obj.hud.hintAlive;
-          updateSubHUD();
-          if (playSound) SoundEngine.playSpawn();
-          return;
-        }
         if (keepFirstColor) {
           state.paletteIndex = 0;
         } else {
@@ -8827,11 +8471,7 @@
         gaugeWrapEl.classList.toggle("danger", state.alive && pct >= 70);
 
         if (!state.alive) {
-          if (currentObjectId === "tp" && state.tp && state.tp.endReason === "empty") {
-            gaugeLabelEl.textContent = "🎉 100m完全制覇!!";
-          } else {
-            gaugeLabelEl.textContent = obj.hud.gaugeBurst;
-          }
+          gaugeLabelEl.textContent = obj.hud.gaugeBurst;
         } else if (state.isHolding) {
           const cries = obj.texts.holdCry;
           const idx = Math.min(cries.length - 1, Math.floor(state.tension * cries.length));
